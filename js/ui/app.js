@@ -454,7 +454,7 @@ function updateFormHelperUI() {
   }
   if ($('hvacHoursLabel')) {
     $('hvacHoursLabel').textContent = isStorageBoiler
-      ? '심야 축열(최대 10h) / 냉방 가동'
+      ? '심야 축열 / 냉방 가동'
       : '난방 / 냉방 가동시간';
   }
   if ($('storageBoilerPanel')) {
@@ -500,7 +500,7 @@ function updateFormHelperUI() {
 
   $('occupancyHoursVal').textContent = `${state.occupancyHoursPerDay}시간`;
   $('hvacHoursVal').textContent = isStorageBoiler
-    ? `심야축열 ${state.heatingHoursPerDay}h/10h · 냉방 ${state.coolingHoursPerDay}h`
+    ? `심야축열 ${state.heatingHoursPerDay}h · 냉방 ${state.coolingHoursPerDay}h`
     : `난방 ${state.heatingHoursPerDay}h · 냉방 ${state.coolingHoursPerDay}h`;
   $('heatingTempVal').textContent = `${state.heatingTempC}°C`;
   $('coolingTempVal').textContent = `${state.coolingTempC}°C`;
@@ -717,12 +717,13 @@ function runAnalysisAndRenderReport({ autoSave = true } = {}) {
 
 function renderMonthDetailStrip(b) {
   if (!b) return;
+  const generalTierLabel = b.generalElectricTierLabel || b.electricTierLabel;
   const alertHtml = b.isProgressiveAlert
-    ? `<strong style="color:#c94e3b;">[${b.electricTierLabel}]</strong>`
-    : `<span style="color:#276e4b;">[${b.electricTierLabel}]</span>`;
+    ? `<strong style="color:#c94e3b;">[${generalTierLabel}]</strong>`
+    : `<span style="color:#276e4b;">[${generalTierLabel}]</span>`;
   const elecDetail =
     b.offPeakElectricWon > 0
-      ? `일반전기 ${formatWon(b.generalElectricWon)} + 심야전기 ${formatWon(b.offPeakElectricWon)} ${alertHtml}`
+      ? `일반전기 ${formatWon(b.generalElectricWon)} ${alertHtml} · 심야보일러 ${formatWon(b.offPeakElectricWon)} <span style="color:#276e4b;">[심야(갑)]</span>`
       : `전기 ${formatWon(b.electricWon)} ${alertHtml}`;
   const tankExtra =
     b.tankSetTempC !== null && b.tankSetTempC !== undefined

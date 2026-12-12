@@ -243,6 +243,7 @@ export function calculateRealRentCosts(input, simResult) {
       tankSetTempC: m.tankSetTempC ?? null,
       coolingRateCPerDay: m.coolingRateCPerDay || 0,
       electricTier: elec.tier,
+      generalElectricTierLabel: elec.tierLabel,
       electricTierLabel: useOffPeakMeter ? `${elec.tierLabel} · 심야(갑)` : elec.tierLabel,
       isProgressiveAlert: elec.isProgressiveAlert && !input.includeElectricInMgmt,
       gasMj: gasRaw.mj,

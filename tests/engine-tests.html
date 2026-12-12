@@ -300,6 +300,16 @@
       const costNoOffPeak = calculateRealRentCosts({ ...base, storageBoiler: { useOffPeakMeter: false, tempProfile: 'standard' } }, simNoOffPeak);
       assert(costOffPeak.summary.avgOffPeakElectricWon > 0, 'Off-peak meter should report separate off-peak electric won');
       assert(costNoOffPeak.summary.annualElectricWon > costOffPeak.summary.annualElectricWon * 1.3, 'Residential progressive billing without off-peak meter must be much costlier');
+
+      // 냉방·가전은 일반 전기(generalElectricKwh)로만 분리 청구되고 심야보일러(offPeakElectricKwh)와 완전 독립인지 검증
+      const simHeavyCool = runBuildingEnergySimulation({
+        ...base,
+        coolingHoursPerDay: 18,
+        coolingTempC: 20,
+        storageBoiler: { useOffPeakMeter: true, tempProfile: 'standard' },
+      });
+      assert(simHeavyCool.monthly[7].generalElectricKwh > simStd.monthly[7].generalElectricKwh + 50, 'Cooling increase must go to generalElectricKwh');
+      assert(simHeavyCool.monthly[7].offPeakElectricKwh === simStd.monthly[7].offPeakElectricKwh, 'Cooling must NOT affect offPeakElectricKwh');
     });
 
     const summary = `\nSUMMARY: ${passed} passed, ${failed} failed`;
