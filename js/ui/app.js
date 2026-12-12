@@ -75,34 +75,70 @@ const STORAGE_KEYS = {
 
 const MAX_HISTORY_ITEMS = 10;
 
-const initialPreset = getAppliancePresetsForArea(
-  SAMPLE_LISTINGS[0].data.areaM2,
-  SAMPLE_LISTINGS[0].data.spaceType,
-  SAMPLE_LISTINGS[0].data.floorPosition
-);
+function createFreshEmptyState() {
+  const defaultAreaM2 = 24;
+  const defaultSpaceType = 'studio';
+  const defaultPermitYear = 2015;
+  const defaultFloorPosition = 'middle_floor';
+  const defaultPreset = getAppliancePresetsForArea(defaultAreaM2, defaultSpaceType, defaultFloorPosition);
+  const defaultCooling = getRecommendedCoolingSystem(defaultSpaceType, defaultAreaM2, defaultPermitYear);
 
-const state = {
-  ...JSON.parse(JSON.stringify(SAMPLE_LISTINGS[0].data)),
-  appliances: initialPreset.appliances,
-  appliancePresetLabel: initialPreset.tierLabel,
-  appliancesCustomized: false,
-  waterUsage: getDefaultWaterUsage(
-    SAMPLE_LISTINGS[0].data.occupants,
-    SAMPLE_LISTINGS[0].data.spaceType
-  ),
-  waterUsageCustomized: false,
-  storageBoiler: getDefaultStorageBoilerConfig(),
-  coolingSystemCustomized: false,
-  coolingAutoReason: getRecommendedCoolingSystem(
-    SAMPLE_LISTINGS[0].data.spaceType,
-    SAMPLE_LISTINGS[0].data.areaM2,
-    SAMPLE_LISTINGS[0].data.permitYear
-  ).reason,
-  ledgerVerified: false,
-  pilotiRatioUserTouched: true,
-  activeSampleId: SAMPLE_LISTINGS[0].id,
-  selectedMonthIndex: 0,
-};
+  return {
+    propertyName: '',
+    address: '',
+    weatherStation: 'seoul',
+    climateZone: 'central2',
+    monthlyRent: 0,
+    deposit: 0,
+    managementFee: 0,
+    internetFee: 0,
+    includeWaterInMgmt: false,
+    includeInternetInMgmt: false,
+    includeGasInMgmt: false,
+    includeElectricInMgmt: false,
+    includeDepositOpportunityCost: false,
+    spaceType: defaultSpaceType,
+    tariffType: 'residential',
+    areaM2: defaultAreaM2,
+    ceilingHeightM: 2.4,
+    permitYear: defaultPermitYear,
+    floorPosition: defaultFloorPosition,
+    pilotiRatioPct: 0,
+    exposedWallCount: 2,
+    orientation: 'S',
+    glazingType: 'auto',
+    customWindowsEnabled: false,
+    windowAreas: { S: 0, SE: 0, SW: 0, E: 0, W: 0, NE: 0, NW: 0, N: 0 },
+    heatingSystem: 'gas_condensing',
+    coolingSystem: defaultCooling.coolingSystem,
+    coolingSystemCustomized: false,
+    coolingAutoReason: defaultCooling.reason,
+    heatingPowerW: null,
+    heatingEfficiency: null,
+    coolingPowerW: null,
+    coolingEfficiency: null,
+    lifestylePreset: 'commuter',
+    occupants: 1,
+    occupancyHoursPerDay: 12,
+    heatingHoursPerDay: 8,
+    coolingHoursPerDay: 6,
+    heatingTempC: 21,
+    coolingTempC: 25,
+    waterUsage: getDefaultWaterUsage(1, defaultSpaceType),
+    waterUsageCustomized: false,
+    waterTonsPerMonth: 0,
+    storageBoiler: getDefaultStorageBoilerConfig(),
+    appliances: defaultPreset.appliances,
+    appliancePresetLabel: defaultPreset.tierLabel,
+    appliancesCustomized: false,
+    ledgerVerified: false,
+    pilotiRatioUserTouched: false,
+    activeSampleId: null,
+    selectedMonthIndex: 0,
+  };
+}
+
+const state = createFreshEmptyState();
 
 let currentStep = 1;
 let activeInputMethod = 'screenshot';
@@ -241,10 +277,10 @@ function syncFormFromState() {
   state.climateZone = weather.climateZone;
   if ($('weatherStation')) $('weatherStation').value = state.weatherStation;
   $('climateZone').value = state.climateZone || 'central2';
-  $('monthlyRent').value = formatCommaNumber(state.monthlyRent ?? 0);
-  $('deposit').value = formatCommaNumber(state.deposit ?? 0);
-  $('managementFee').value = formatCommaNumber(state.managementFee ?? 0);
-  $('internetFee').value = formatCommaNumber(state.internetFee ?? 0);
+  $('monthlyRent').value = state.monthlyRent > 0 ? formatCommaNumber(state.monthlyRent) : '';
+  $('deposit').value = state.deposit > 0 ? formatCommaNumber(state.deposit) : '';
+  $('managementFee').value = state.managementFee > 0 ? formatCommaNumber(state.managementFee) : '';
+  $('internetFee').value = state.internetFee > 0 ? formatCommaNumber(state.internetFee) : '';
   $('includeWaterInMgmt').checked = Boolean(state.includeWaterInMgmt);
   if ($('includeInternetInMgmt')) $('includeInternetInMgmt').checked = Boolean(state.includeInternetInMgmt);
   $('includeGasInMgmt').checked = Boolean(state.includeGasInMgmt);
@@ -959,16 +995,30 @@ function bindEvents() {
   // STEP 4 -> STEP 5 분석 보고서 실행
   $('btnRunAnalysis').addEventListener('click', () => goToStep(5));
 
-  // 보고서 -> 다른 집 새로 분석하기
+  // 보고서 -> 다른 집 새로 분석하기 (모든 입력 정보 완전 초기화, 비교함 기록은 유지)
   $('btnNewProperty').addEventListener('click', () => {
-    state.propertyName = '';
-    state.address = '';
-    state.activeSampleId = null;
-    state.ledgerVerified = false;
+    Object.assign(state, createFreshEmptyState());
+    latestResult = null;
     $('listingUrl').value = '';
     $('listingText').value = '';
+    if ($('platformTag')) $('platformTag').textContent = '링크 대기';
+    ['sigunguCd', 'bjdongCd', 'bun', 'ji', 'newAppName', 'newAppWatts', 'newAppHours'].forEach((id) => {
+      if ($(id)) $(id).value = '';
+    });
+    if ($('ledgerBadge')) {
+      $('ledgerBadge').textContent = '미조회';
+      $('ledgerBadge').className = 'auto-tag';
+    }
+    if ($('aiReportBox')) {
+      $('aiReportBox').hidden = true;
+      $('aiReportBox').textContent = '';
+    }
+    if ($('sampleAccordion')) {
+      $('sampleAccordion').open = false;
+    }
     clearListingAttachment({ clearBanner: true });
     setBanner('addressLookupStatus', '', '');
+    selectInputMethod('screenshot');
     syncFormFromState();
     updateFormHelperUI();
     goToStep(1);
@@ -1164,7 +1214,11 @@ function bindEvents() {
         return;
       }
       $('screenshotPreviewMeta').textContent = '판독 실패';
-      setBanner('importStatus', err.message, 'error');
+      const errMsg =
+        err && typeof err.message === 'string' && err.message.trim()
+          ? err.message.trim()
+          : String(err || 'AI 판독 중 알 수 없는 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+      setBanner('importStatus', errMsg, 'error');
     } finally {
       if (reqSeq === uploadRequestSeq) {
         if (currentUploadAbortController === abortController) {
