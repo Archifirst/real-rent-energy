@@ -28,9 +28,9 @@ BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PORT = int(os.environ.get("PORT", "8765"))
 
 DEFAULT_GEMINI_MODELS = [
-    "gemini-flash-latest",
     "gemini-3-flash-preview",
     "gemini-2.5-flash-lite",
+    "gemini-flash-latest",
 ]
 EXCLUDED_GEMINI_RE = re.compile(
     r"(embedding|imagen|veo|tts|audio|live|robotics|computer-use|deep-research|aqa|bisection|learnlm|gemma|image-generation)",

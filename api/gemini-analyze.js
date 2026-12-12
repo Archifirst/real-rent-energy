@@ -6,9 +6,9 @@
  */
 
 const DEFAULT_CANDIDATE_MODELS = [
-  'gemini-flash-latest',
   'gemini-3-flash-preview',
   'gemini-2.5-flash-lite',
+  'gemini-flash-latest',
 ];
 
 const EXCLUDED_MODEL_RE = /(embedding|imagen|veo|tts|audio|live|robotics|computer-use|deep-research|aqa|bisection|learnlm|gemma|image-generation)/i;
