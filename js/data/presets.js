@@ -215,7 +215,7 @@ export const HEATING_SYSTEMS = {
   },
   electric_storage: {
     id: 'electric_storage',
-    label: '축열식 전기난방기 / 전기보일러',
+    label: '축열식 전기 보일러',
     fuel: 'electric',
     efficiency: 0.96, // 저항열 COP ≈ 0.96
     defaultPowerW: 3000,
@@ -355,6 +355,145 @@ export const DEFAULT_APPLIANCES = [
   { id: 'electric_mat', name: '전기장판 / 온수매트', watts: 180, hoursPerDay: 3.0, enabled: false, category: '보조난방', note: '겨울철 야간 보조난방' },
   { id: 'lighting', name: 'LED 조명 및 대기전력', watts: 45, hoursPerDay: 6.0, enabled: true, category: '상시', note: '기본 조명+공유기+충전기' },
 ];
+
+/**
+ * 건물 용도 및 면적·준공년도에 따른 권장 냉방 설비(에어컨) 자동 추천
+ */
+export function getRecommendedCoolingSystem(spaceType = 'studio', areaM2 = 24, permitYear = 2015) {
+  const area = Math.max(6, Number(areaM2) || 24);
+  const year = Number(permitYear) || 2015;
+
+  if (spaceType === 'commercial') {
+    if (area >= 50) {
+      return { coolingSystem: 'ehp_system', reason: '중형 상가·사무실 기준 (천장형 시스템)' };
+    }
+    return { coolingSystem: 'pac_commercial', reason: '소형 상가·사무실 기준 (업소용 PAC)' };
+  }
+  if (spaceType === 'officetel') {
+    return { coolingSystem: 'ehp_system', reason: '오피스텔 기준 (천장형 시스템)' };
+  }
+  if (spaceType === 'apartment') {
+    if (year >= 2016) {
+      return { coolingSystem: 'ehp_system', reason: '신축 아파트 기준 (천장형 시스템)' };
+    }
+    return { coolingSystem: 'inverter_ac', reason: '아파트 기준 (인버터 에어컨)' };
+  }
+  if (spaceType === 'tworoom') {
+    return { coolingSystem: 'inverter_ac', reason: '투룸·빌라 기준 (인버터 에어컨)' };
+  }
+  // studio (원룸/다가구)
+  if (year < 2012) {
+    return { coolingSystem: 'fixed_ac', reason: '구축 원룸 기준 (구형 정속형)' };
+  }
+  return { coolingSystem: 'inverter_ac', reason: '원룸·다가구 기준 (인버터 벽걸이)' };
+}
+
+/**
+ * 평수(전용면적) 및 공간 유형별 가전기구 소비전력(W) · 하루 사용시간 자동 세팅
+ */
+export function getAppliancePresetsForArea(areaM2 = 24, spaceType = 'studio', floorPosition = 'middle_floor') {
+  const area = Math.max(6, Number(areaM2) || 24);
+  const pyeong = area / 3.3058;
+  const isSemi = floorPosition === 'semi_basement';
+
+  let tierLabel = '';
+  let overrides = {};
+
+  if (spaceType === 'commercial') {
+    const scale = Math.max(0.7, Math.min(2.5, area / 33));
+    tierLabel = `약 ${pyeong.toFixed(1)}평 · 상가/사무실 기준`;
+    overrides = {
+      fridge: { watts: Math.round(90 * Math.min(1.5, scale)), hoursPerDay: 24, enabled: true },
+      washer: { watts: 500, hoursPerDay: 0.2, enabled: false },
+      dryer: { watts: 1100, hoursPerDay: 0.3, enabled: false },
+      induction: { watts: 1800, hoursPerDay: 0.4, enabled: false },
+      microwave: { watts: 1300, hoursPerDay: 0.5, enabled: true },
+      pc: { watts: Math.round(280 * scale), hoursPerDay: 9.0, enabled: true },
+      tv: { watts: 120, hoursPerDay: 6.0, enabled: false },
+      air_purifier: { watts: Math.round(45 * Math.min(1.8, scale)), hoursPerDay: 10.0, enabled: true },
+      dehumidifier: { watts: 340, hoursPerDay: 3.0, enabled: isSemi },
+      bidet: { watts: 55, hoursPerDay: 24, enabled: false },
+      electric_mat: { watts: 180, hoursPerDay: 2.0, enabled: false },
+      lighting: { watts: Math.round(160 * scale), hoursPerDay: 10.0, enabled: true },
+    };
+  } else if (pyeong < 6.5) {
+    tierLabel = `약 ${pyeong.toFixed(1)}평 · 초소형 원룸(6평 이하)`;
+    overrides = {
+      fridge: { watts: 38, hoursPerDay: 24, enabled: true },
+      washer: { watts: 450, hoursPerDay: 0.3, enabled: true },
+      dryer: { watts: 1000, hoursPerDay: 0.3, enabled: false },
+      induction: { watts: 1600, hoursPerDay: 0.5, enabled: true },
+      microwave: { watts: 1100, hoursPerDay: 0.25, enabled: true },
+      pc: { watts: 160, hoursPerDay: 3.5, enabled: true },
+      tv: { watts: 90, hoursPerDay: 2.5, enabled: false },
+      air_purifier: { watts: 28, hoursPerDay: 10.0, enabled: true },
+      dehumidifier: { watts: 280, hoursPerDay: 2.5, enabled: isSemi },
+      bidet: { watts: 50, hoursPerDay: 24, enabled: false },
+      electric_mat: { watts: 150, hoursPerDay: 3.0, enabled: false },
+      lighting: { watts: 32, hoursPerDay: 5.5, enabled: true },
+    };
+  } else if (pyeong < 11) {
+    tierLabel = `약 ${pyeong.toFixed(1)}평 · 소형 원룸·오피스텔(7~10평)`;
+    overrides = {
+      fridge: { watts: 48, hoursPerDay: 24, enabled: true },
+      washer: { watts: 500, hoursPerDay: 0.4, enabled: true },
+      dryer: { watts: 1100, hoursPerDay: 0.4, enabled: false },
+      induction: { watts: 1800, hoursPerDay: 0.7, enabled: true },
+      microwave: { watts: 1200, hoursPerDay: 0.3, enabled: true },
+      pc: { watts: 210, hoursPerDay: 4.0, enabled: true },
+      tv: { watts: 105, hoursPerDay: 3.0, enabled: false },
+      air_purifier: { watts: 35, hoursPerDay: 12.0, enabled: true },
+      dehumidifier: { watts: 320, hoursPerDay: 2.5, enabled: isSemi },
+      bidet: { watts: 55, hoursPerDay: 24, enabled: false },
+      electric_mat: { watts: 180, hoursPerDay: 3.0, enabled: false },
+      lighting: { watts: 45, hoursPerDay: 6.0, enabled: true },
+    };
+  } else if (pyeong < 17) {
+    tierLabel = `약 ${pyeong.toFixed(1)}평 · 중소형 투룸·빌라(11~16평)`;
+    overrides = {
+      fridge: { watts: 62, hoursPerDay: 24, enabled: true },
+      washer: { watts: 550, hoursPerDay: 0.5, enabled: true },
+      dryer: { watts: 1100, hoursPerDay: 0.4, enabled: false },
+      induction: { watts: 2000, hoursPerDay: 0.9, enabled: true },
+      microwave: { watts: 1200, hoursPerDay: 0.35, enabled: true },
+      pc: { watts: 220, hoursPerDay: 4.5, enabled: true },
+      tv: { watts: 110, hoursPerDay: 3.5, enabled: true },
+      air_purifier: { watts: 42, hoursPerDay: 14.0, enabled: true },
+      dehumidifier: { watts: 340, hoursPerDay: 3.0, enabled: isSemi },
+      bidet: { watts: 55, hoursPerDay: 24, enabled: false },
+      electric_mat: { watts: 200, hoursPerDay: 3.5, enabled: false },
+      lighting: { watts: 68, hoursPerDay: 6.5, enabled: true },
+    };
+  } else {
+    tierLabel = `약 ${pyeong.toFixed(1)}평 · 중대형 아파트(17평 이상)`;
+    overrides = {
+      fridge: { watts: 82, hoursPerDay: 24, enabled: true },
+      washer: { watts: 600, hoursPerDay: 0.7, enabled: true },
+      dryer: { watts: 1150, hoursPerDay: 0.5, enabled: true },
+      induction: { watts: 2200, hoursPerDay: 1.2, enabled: true },
+      microwave: { watts: 1300, hoursPerDay: 0.4, enabled: true },
+      pc: { watts: 240, hoursPerDay: 4.5, enabled: true },
+      tv: { watts: 130, hoursPerDay: 4.0, enabled: true },
+      air_purifier: { watts: 52, hoursPerDay: 16.0, enabled: true },
+      dehumidifier: { watts: 360, hoursPerDay: 3.0, enabled: isSemi },
+      bidet: { watts: 55, hoursPerDay: 24, enabled: true },
+      electric_mat: { watts: 220, hoursPerDay: 3.5, enabled: false },
+      lighting: { watts: 95, hoursPerDay: 7.0, enabled: true },
+    };
+  }
+
+  const appliances = DEFAULT_APPLIANCES.map((base) => {
+    const ov = overrides[base.id] || {};
+    return {
+      ...base,
+      watts: ov.watts ?? base.watts,
+      hoursPerDay: ov.hoursPerDay ?? base.hoursPerDay,
+      enabled: ov.enabled ?? base.enabled,
+    };
+  });
+
+  return { tierLabel, appliances };
+}
 
 /**
  * 한국 실매물 기반 빠른 체험 프리셋 4종

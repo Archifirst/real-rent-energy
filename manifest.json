@@ -3,7 +3,7 @@
   "short_name": "실월세 Lab",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#f7f8fa",
-  "theme_color": "#1e293b",
+  "background_color": "#f4f7f5",
+  "theme_color": "#567c83",
   "description": "건축물 단열성능(열관류율)·층 위치(필로티·반지하·옥탑)·냉난방 설비·2026 누진제 요금을 반영해 실질 월세를 정밀 추정하는 웹 앱"
 }

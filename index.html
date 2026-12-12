@@ -6,7 +6,7 @@
   <title>실월세 Lab — 진짜 월세 계산기</title>
   <meta name="description" content="월세·관리비·단열성능·층 위치·2026 공과금 누진제를 반영해 실질 월세를 분석하는 웹 앱" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230F172A'/%3E%3Cstop offset='100%25' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cpath d='M9.5 19.5L20 10.5L30.5 19.5V29.5C30.5 30.6 29.6 31.5 28.5 31.5H11.5C10.4 31.5 9.5 30.6 9.5 29.5V19.5Z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14.5 19L16.5 27.2L20 20.6L23.5 27.2L25.5 19M13.5 22.8H26.5M14.2 25.1H25.8' fill='none' stroke='%23FFFFFF' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23567C83'/%3E%3Cstop offset='100%25' stop-color='%233AAEA9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cpath d='M9.5 19.6L20 10.6L30.5 19.6' fill='none' stroke='%23E5EFC1' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M12.2 18.2V28.6C12.2 29.7 13.1 30.6 14.2 30.6H25.8C26.9 30.6 27.8 29.7 27.8 28.6V18.2' fill='rgba(229,239,193,0.16)' stroke='%23FFFFFF' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='17.6' y='22.6' width='4.8' height='8' rx='1.4' fill='%23E5EFC1'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="./css/styles.css" />
@@ -19,18 +19,18 @@
         <svg class="brand-logo" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
           <defs>
             <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#0F172A" />
-              <stop offset="55%" stop-color="#1E3A8A" />
-              <stop offset="100%" stop-color="#2563EB" />
+              <stop offset="0%" stop-color="#567C83" />
+              <stop offset="60%" stop-color="#3AAEA9" />
+              <stop offset="100%" stop-color="#6BC3A8" />
             </linearGradient>
           </defs>
           <rect width="40" height="40" rx="11" fill="url(#brandGrad)" />
-          <path d="M9.5 19.2L20 10.2L30.5 19.2V29.3C30.5 30.5 29.5 31.5 28.3 31.5H11.7C10.5 31.5 9.5 30.5 9.5 29.3V19.2Z"
-            fill="rgba(255,255,255,0.08)" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round" />
-          <path d="M14.6 19.2L16.5 26.8L20 20.6L23.5 26.8L25.4 19.2"
-            fill="none" stroke="#FFFFFF" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
-          <line x1="13.8" y1="22.5" x2="26.2" y2="22.5" stroke="#93C5FD" stroke-width="1.65" stroke-linecap="round" />
-          <line x1="14.4" y1="24.9" x2="25.6" y2="24.9" stroke="#93C5FD" stroke-width="1.65" stroke-linecap="round" />
+          <!-- 미니멀 아키텍처 하우스 마크 -->
+          <path d="M9.5 19.6L20 10.6L30.5 19.6"
+            fill="none" stroke="#E5EFC1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M12.2 18.2V28.6C12.2 29.7 13.1 30.6 14.2 30.6H25.8C26.9 30.6 27.8 29.7 27.8 28.6V18.2"
+            fill="rgba(229, 239, 193, 0.16)" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="17.6" y="22.6" width="4.8" height="8" rx="1.4" fill="#E5EFC1" />
         </svg>
         <div>
           <span class="brand-title">실월세 Lab</span>
@@ -69,22 +69,15 @@
           <p class="step-lead">원하는 방식을 선택하세요. 비워둔 항목은 한국 평균값이 자동 적용됩니다.</p>
         </div>
 
+        <!-- 4가지 입력 방식 선택 카드 (직접 입력은 마지막 순서) -->
         <div class="method-grid" role="radiogroup" aria-label="정보 입력 방식 선택">
-          <button type="button" class="method-card" data-method="manual" aria-pressed="false">
-            <span class="method-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            </span>
-            <strong class="method-title">직접 입력</strong>
-            <span class="method-desc">월세·면적·층수를 바로 입력</span>
-          </button>
-
           <button type="button" class="method-card active" data-method="screenshot" aria-pressed="true">
             <span class="method-badge">추천</span>
             <span class="method-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
             </span>
-            <strong class="method-title">화면 캡처 자동 입력</strong>
-            <span class="method-desc">네이버·직방 캡처 붙여넣기</span>
+            <strong class="method-title">부동산 정보 캡처</strong>
+            <span class="method-desc">매물 화면 캡처 자동 입력</span>
           </button>
 
           <button type="button" class="method-card" data-method="link" aria-pressed="false">
@@ -102,22 +95,25 @@
             <strong class="method-title">주소 · 건축물대장</strong>
             <span class="method-desc">주소로 준공년도·구조 조회</span>
           </button>
+
+          <button type="button" class="method-card" data-method="manual" aria-pressed="false">
+            <span class="method-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </span>
+            <strong class="method-title">직접 입력</strong>
+            <span class="method-desc">월세·면적·층수를 바로 입력</span>
+          </button>
         </div>
 
+        <!-- 선택된 방식별 상세 입력 패널 -->
         <div class="method-panels">
-          <div class="method-panel" id="panel-manual" hidden>
-            <div class="panel-soft-box">
-              <strong>바로 시작할 준비가 되었습니다</strong>
-              <p>월세·관리비·전용면적·층수만 입력해도 30초 안에 실질 월세 보고서를 받을 수 있습니다.</p>
-            </div>
-          </div>
-
+          <!-- 1) 부동산 정보 캡처 -->
           <div class="method-panel active" id="panel-screenshot">
-            <div class="screenshot-zone" id="screenshotDropZone" tabindex="0" role="region" aria-label="매물 스크린샷 붙여넣기 영역">
+            <div class="screenshot-zone" id="screenshotDropZone" tabindex="0" role="region" aria-label="부동산 정보 캡처 붙여넣기 영역">
               <div class="screenshot-zone-body">
                 <div class="screenshot-zone-text">
-                  <strong>매물 화면 캡처를 Ctrl+V로 붙여넣거나 사진을 선택하세요</strong>
-                  <span>네이버 부동산·직방·당근·카톡 캡처에서 가격·면적·층수·향·준공년도를 AI가 자동 추출합니다.</span>
+                  <strong>부동산 정보 캡처를 Ctrl+V로 붙여넣거나 사진을 선택하세요</strong>
+                  <span>매물 화면 캡처에서 가격·관리비·면적·층수·향·준공년도를 AI가 자동 추출합니다.</span>
                 </div>
                 <div style="display:flex; gap:8px; flex-shrink:0;">
                   <input type="file" id="screenshotFile" accept="image/*" hidden />
@@ -131,6 +127,7 @@
             </div>
           </div>
 
+          <!-- 2) 매물 링크 · 텍스트 -->
           <div class="method-panel" id="panel-link" hidden>
             <div class="form-grid">
               <div class="field full">
@@ -142,7 +139,7 @@
               </div>
               <div class="field full">
                 <label for="listingText">매물 설명 붙여넣기</label>
-                <textarea id="listingText" placeholder="네이버·직방 매물 정보를 복사해 붙여넣으세요 (예: 월세 1,000/60 관리비 7만 전용 24.5㎡ 2/5층 2014년 남향)"></textarea>
+                <textarea id="listingText" placeholder="부동산 매물 정보를 복사해 붙여넣으세요 (예: 월세 1,000/60 관리비 7만 전용 24.5㎡ 2/5층 2014년 남향)"></textarea>
                 <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
                   <button type="button" class="btn btn-sm btn-soft" id="btnParseText">빠른 자동 추출</button>
                   <button type="button" class="btn btn-sm btn-primary" id="btnParseWithGemini">Gemini AI 추출</button>
@@ -151,6 +148,7 @@
             </div>
           </div>
 
+          <!-- 3) 주소 · 건축물대장 조회 -->
           <div class="method-panel" id="panel-ledger" hidden>
             <div class="field full">
               <label for="step1AddressInput">주소 검색 및 건물정보 불러오기 <span class="auto-tag" id="ledgerBadge">미조회</span></label>
@@ -176,18 +174,30 @@
             </details>
             <div id="addressLookupStatus" class="status-banner" hidden></div>
           </div>
+
+          <!-- 4) 직접 입력 안내 -->
+          <div class="method-panel" id="panel-manual" hidden>
+            <div class="panel-soft-box">
+              <strong>바로 시작할 준비가 되었습니다</strong>
+              <p>월세·관리비·전용면적·층수만 입력해도 30초 안에 실질 월세 보고서를 받을 수 있습니다.</p>
+            </div>
+          </div>
         </div>
 
         <div id="importStatus" class="status-banner" hidden></div>
 
-        <div class="sample-bar">
-          <span class="sample-bar-title">샘플로 체험하기</span>
-          <div class="sample-pills" id="samplePillsContainer"></div>
-        </div>
+        <!-- 샘플 매물 접이식 칸 -->
+        <details class="sample-accordion" id="sampleAccordion">
+          <summary>샘플을 확인해볼래요.</summary>
+          <div class="sample-accordion-body">
+            <p class="sample-accordion-hint">대표 매물 4종 중 하나를 누르면 조건이 자동 채워집니다.</p>
+            <div class="sample-pills" id="samplePillsContainer"></div>
+          </div>
+        </details>
 
         <div class="step-footer">
-          <span class="step-footer-hint">입력을 건너뛰고 다음 단계에서 직접 적을 수 있어요.</span>
-          <button type="button" class="btn btn-primary btn-lg" data-next-step="2">다음: 계약·건물 정보 →</button>
+          <span class="step-footer-hint">입력을 건너뛰고 바로 다음 단계에서 직접 적을 수 있어요.</span>
+          <button type="button" class="btn btn-primary btn-lg" data-next-step="2">계약·건물 정보 →</button>
         </div>
       </div>
     </section>
@@ -304,7 +314,7 @@
 
         <div class="step-footer">
           <button type="button" class="btn" data-prev-step="1">← 이전</button>
-          <button type="button" class="btn btn-primary btn-lg" data-next-step="3">다음: 층·창호 조건 →</button>
+          <button type="button" class="btn btn-primary btn-lg" data-next-step="3">층·창호 조건 →</button>
         </div>
       </div>
     </section>
@@ -407,7 +417,7 @@
 
         <div class="step-footer">
           <button type="button" class="btn" data-prev-step="2">← 이전</button>
-          <button type="button" class="btn btn-primary btn-lg" data-next-step="4">다음: 설비·생활 패턴 →</button>
+          <button type="button" class="btn btn-primary btn-lg" data-next-step="4">설비·생활 패턴 →</button>
         </div>
       </div>
     </section>
@@ -428,7 +438,7 @@
               <option value="gas_condensing">도시가스 콘덴싱 보일러</option>
               <option value="gas_standard">도시가스 일반 보일러</option>
               <option value="district_heating">지역난방 / 중앙난방</option>
-              <option value="electric_storage">축열식 전기난방기</option>
+              <option value="electric_storage">축열식 전기 보일러</option>
               <option value="electric_panel">전기판넬 / 전기필름</option>
               <option value="ehp_heatpump">EHP (히트펌프 냉난방기)</option>
             </select>
@@ -436,9 +446,12 @@
           </div>
 
           <div class="field">
-            <label for="coolingSystem">냉방 설비</label>
+            <label for="coolingSystem">
+              냉방 설비
+              <span class="auto-tag verified" id="coolingAutoTag">용도 자동</span>
+            </label>
             <select id="coolingSystem">
-              <option value="inverter_ac">인버터 에어컨</option>
+              <option value="inverter_ac">인버터 벽걸이/스탠드 에어컨</option>
               <option value="fixed_ac">정속형 구형 에어컨</option>
               <option value="ehp_system">EHP 천장형 시스템</option>
               <option value="pac_commercial">PAC 업소용 스탠드</option>
@@ -501,14 +514,35 @@
         </details>
 
         <details class="expert-box" open>
-          <summary>사용 가전기구 (<span id="applianceSummaryKwh" class="tabular">월 0kWh</span>)</summary>
+          <summary>사용 가전기구</summary>
           <div class="expert-body">
+            <div class="appliance-preset-bar">
+              <div class="appliance-preset-info">
+                <span class="auto-tag verified" id="appliancePresetBadge">평수 자동 세팅</span>
+                <span class="help-text" id="appliancePresetDesc">전용면적 평수에 맞춰 소비전력(W)과 사용시간이 자동 적용됩니다.</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-soft" id="btnResetAppliancesByArea">평수 기본값 재적용</button>
+            </div>
+
             <div class="appliance-list" id="applianceList"></div>
-            <div class="input-row" style="margin-top:10px;">
+
+            <div class="input-row" style="margin-top:12px;">
               <input type="text" id="newAppName" class="input" placeholder="가전 추가 (예: 건조기, NAS)" />
-              <input type="number" id="newAppWatts" class="input tabular" style="max-width:88px;" placeholder="W" min="1" />
-              <input type="number" id="newAppHours" class="input tabular" style="max-width:80px;" placeholder="시간" min="0.1" max="24" step="0.5" />
+              <input type="number" id="newAppWatts" class="input tabular" style="max-width:92px;" placeholder="소비전력 W" min="1" />
+              <input type="number" id="newAppHours" class="input tabular" style="max-width:88px;" placeholder="시간/일" min="0.1" max="24" step="0.5" />
               <button type="button" class="btn btn-sm btn-soft" id="btnAddAppliance">추가</button>
+            </div>
+
+            <!-- 가전기구 요약 칸 (맨 마지막 전용 박스) -->
+            <div class="appliance-summary-box" id="applianceSummaryBox">
+              <div class="appliance-summary-left">
+                <span class="appliance-summary-label">가전기구 월 예상 전력 합계</span>
+                <span class="help-text" id="applianceSummaryDetail">선택 가전 0개 · 평수 기준 자동 세팅</span>
+              </div>
+              <div class="appliance-summary-right tabular">
+                <strong id="applianceSummaryKwh">월 약 0 kWh</strong>
+                <span class="help-text" id="applianceSummaryWon">전기요금 약 0원 수준</span>
+              </div>
             </div>
           </div>
         </details>
@@ -522,6 +556,7 @@
 
     <!-- ==================== STEP 5: 실질 월세 분석 보고서 ==================== -->
     <section class="step-view report-view" id="step-5" aria-labelledby="reportHeading" hidden>
+      <!-- 보고서 상단 액션 바 -->
       <div class="report-toolbar">
         <div class="report-toolbar-left">
           <button type="button" class="btn btn-sm" data-prev-step="4">← 조건 수정</button>
@@ -533,6 +568,7 @@
         </div>
       </div>
 
+      <!-- 히어로 보고서 요약 카드 -->
       <section class="hero-card" id="heroSummaryCard">
         <div class="hero-top">
           <div>
@@ -573,26 +609,25 @@
         </div>
       </section>
 
-      <div class="report-grid">
-        <section class="card">
+      <!-- 보고서 1열 대형 시각화 · 상세 분석 스택 -->
+      <div class="report-stack">
+        <section class="card report-card">
           <h3 class="section-title">1~12월 실질 월세 추이</h3>
           <p class="section-sub">막대를 눌러 월별 누진단계와 세부 공과금을 확인하세요.</p>
-          <div id="monthlyChartContainer" style="margin-top:12px;"></div>
+          <div id="monthlyChartContainer" style="margin-top:16px;"></div>
           <div id="monthDetailStrip" class="month-detail-strip tabular"></div>
         </section>
 
-        <section class="card">
+        <section class="card report-card">
           <h3 class="section-title">월평균 비용 구성</h3>
           <p class="section-sub">명목 월세 외에 고정 관리비·공과금이 차지하는 비중입니다.</p>
-          <div id="donutChartContainer" style="margin-top:14px;"></div>
+          <div id="donutChartContainer" style="margin-top:18px;"></div>
         </section>
-      </div>
 
-      <div class="report-grid">
-        <section class="card">
+        <section class="card report-card">
           <h3 class="section-title">열손실 원인 및 단열 성능</h3>
           <p class="section-sub" id="envelopeSourceText">부위별 열손실 비중</p>
-          <div id="heatLossContainer" class="heatloss-list" style="margin-top:12px;"></div>
+          <div id="heatLossContainer" class="heatloss-list" style="margin-top:16px;"></div>
 
           <table class="data-table" aria-label="부위별 열관류율">
             <thead>
@@ -606,7 +641,7 @@
             <tbody id="uValueTableBody" class="tabular"></tbody>
           </table>
 
-          <details class="expert-box" style="margin-top:14px;">
+          <details class="expert-box" style="margin-top:16px;">
             <summary>추정치 오차(±%) 상세 분해 보기</summary>
             <div class="expert-body">
               <div id="uncertaintyList" style="display:flex; flex-direction:column; gap:8px;"></div>
@@ -614,8 +649,8 @@
           </details>
         </section>
 
-        <section class="card">
-          <div class="card-header" style="margin-bottom:10px;">
+        <section class="card report-card">
+          <div class="card-header" style="margin-bottom:14px;">
             <div>
               <h3 class="section-title">절감 가이드 &amp; AI 진단</h3>
               <p class="section-sub">우선순위별 월 예상 절감액과 계약 전 체크사항</p>
@@ -623,33 +658,35 @@
             <button type="button" class="btn btn-sm btn-primary" id="btnGenerateAiReport">Gemini 진단</button>
           </div>
           <div id="aiReportBox" class="ai-report-box" hidden></div>
-          <div id="recommendationsContainer" class="rec-list" style="margin-top:10px;"></div>
+          <div id="recommendationsContainer" class="rec-list" style="margin-top:12px;"></div>
 
-          <details class="expert-box" style="margin-top:12px;">
+          <details class="expert-box" style="margin-top:14px;">
             <summary>계약 전 현장 필수 체크리스트 (5항목)</summary>
             <div class="expert-body">
               <ul id="preContractChecklist" class="checklist-ul"></ul>
             </div>
           </details>
         </section>
-      </div>
 
-      <section class="card" id="reportCompareSection">
-        <div class="card-header" style="margin-bottom:10px;">
-          <div>
-            <h3 class="section-title">이전 분석 기록 · 여러 집 한눈에 비교 (<span id="compareCount" class="tabular">0</span>개)</h3>
-            <p class="section-sub">분석한 집은 자동 저장됩니다. 체크박스로 원하는 매물을 골라 실질 월세를 나란히 비교하세요.</p>
+        <!-- 다중 매물 비교 섹션 (이전 분석 기록 포함 여러 개 비교) -->
+        <section class="card report-card" id="reportCompareSection">
+          <div class="card-header" style="margin-bottom:14px;">
+            <div>
+              <h3 class="section-title">이전 분석 기록 · 여러 집 한눈에 비교 (<span id="compareCount" class="tabular">0</span>개)</h3>
+              <p class="section-sub">분석한 집은 자동 저장됩니다. 체크박스로 원하는 매물을 골라 실질 월세를 나란히 비교하세요.</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-soft" id="btnAddCurrentToCompare">+ 현재 집 저장</button>
+              <button type="button" class="btn btn-sm" id="btnClearHistory">기록 전체 삭제</button>
+            </div>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-soft" id="btnAddCurrentToCompare">+ 현재 집 저장</button>
-            <button type="button" class="btn btn-sm" id="btnClearHistory">기록 전체 삭제</button>
-          </div>
-        </div>
-        <div id="compareContainer"></div>
-      </section>
+          <div id="compareContainer"></div>
+        </section>
+      </div>
     </section>
   </main>
 
+  <!-- API 설정 모달 -->
   <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-dialog">
       <div class="modal-head">
@@ -675,6 +712,7 @@
     </div>
   </div>
 
+  <!-- 층 단면도 팝업 모달 -->
   <div class="modal-backdrop" id="sectionModal" role="dialog" aria-modal="true" aria-labelledby="sectionModalTitle">
     <div class="modal-dialog modal-dialog-sm">
       <div class="modal-head">
@@ -686,6 +724,7 @@
     </div>
   </div>
 
+  <!-- OpenStudio / EnergyPlus 내보내기 모달 -->
   <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
     <div class="modal-dialog">
       <div class="modal-head">

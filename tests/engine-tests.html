@@ -14,7 +14,13 @@
   <pre id="out">Running...</pre>
   <script type="module">
     import { lookupCodeUValues } from '../js/data/building-codes.js';
-    import { DEFAULT_APPLIANCES, SAMPLE_LISTINGS } from '../js/data/presets.js';
+    import {
+      DEFAULT_APPLIANCES,
+      HEATING_SYSTEMS,
+      SAMPLE_LISTINGS,
+      getAppliancePresetsForArea,
+      getRecommendedCoolingSystem,
+    } from '../js/data/presets.js';
     import { runBuildingEnergySimulation } from '../js/engine/physics.js';
     import {
       calcCityGasBill,
@@ -47,6 +53,7 @@
       if (!cond) throw new Error(msg || 'Assertion failed');
     }
 
+    // 1. 국토부 열관류율 연도별 추이 검증 (2018+ < 2009 < 1995)
     test('Building code U-values strictly improve from 1995 -> 2009 -> 2020', () => {
       const u1995 = lookupCodeUValues(1995, 'central2', false);
       const u2009 = lookupCodeUValues(2009, 'central2', false);
@@ -56,6 +63,7 @@
       assert(u1995.wall > u2009.wall && u2009.wall > u2020.wall, 'Wall U-value monotonicity failed');
     });
 
+    // 2. 필로티 걸침 비율(0% vs 50% vs 100%)에 따른 겨울 난방부하 단조 증가 검증
     test('Piloti exposure ratio (0% -> 50% -> 100%) increases heating demand monotonically', () => {
       const base = { ...SAMPLE_LISTINGS[0].data, appliances: DEFAULT_APPLIANCES };
       const s0 = runBuildingEnergySimulation({ ...base, pilotiRatioPct: 0 });
@@ -65,6 +73,7 @@
       assert(s50.annual.heatingThermalKwh < s100.annual.heatingThermalKwh, '50% should be < 100%');
     });
 
+    // 3. 도면 실측값 최우선 오버라이드 검증
     test('Blueprint U-value override takes strict priority over permit year code', () => {
       const base = { ...SAMPLE_LISTINGS[0].data, permitYear: 1995, appliances: DEFAULT_APPLIANCES };
       const simCode = runBuildingEnergySimulation({ ...base, blueprintOverrideEnabled: false });
@@ -77,6 +86,7 @@
       assert(simBp.annual.heatingThermalKwh < simCode.annual.heatingThermalKwh * 0.65, 'Blueprint passive U should greatly reduce heating');
     });
 
+    // 4. 2026 KEPCO 주택용 누진제 검증 (하계 구간 확대 & 전력산업기반기금 2.7%)
     test('2026 KEPCO residential tariff: summer 350kWh is tier 2, winter 420kWh is tier 3', () => {
       const aug350 = calcResidentialElectricBill(350, 8);
       const jan420 = calcResidentialElectricBill(420, 1);
@@ -86,6 +96,7 @@
       assert(jan420.totalWon > aug350.totalWon, 'Winter 420kWh tier 3 must cost more than summer 350kWh tier 2');
     });
 
+    // 5. 2026 서울시 상하수도 요금 & 도시가스 MJ 요금 검증
     test('2026 Seoul water tariff (10 tons = 13,380 won) and city gas bill', () => {
       const w = calcWaterBill(10);
       assert(w.totalWon === 13380, `Expected 13380, got ${w.totalWon}`);
@@ -94,6 +105,7 @@
       assert(g.totalWon > 40000 && g.totalWon < 50000, `Unexpected gas bill ${g.totalWon}`);
     });
 
+    // 6. 한국어 매물 텍스트 파서 검증
     test('Korean listing text parser extracts rent, deposit, mgmt, area, year, piloti, orientation', () => {
       const sample = '서울 마포구 망원동 원룸 보증금 1000/월세 60 관리비 7만(수도포함) 전용 26.5㎡ 2012년 준공 필로티 2층/5층 남서향 도시가스';
       const { extracted } = parseKoreanListingText(sample, 'https://www.zigbang.com/items/123');
@@ -108,6 +120,7 @@
       assert(extracted.climateZone === 'central2', 'Climate zone mismatch');
     });
 
+    // 7. 전체 파이프라인 + 오차 전파 + 개선안 + EnergyPlus IDF 내보내기 검증
     test('Full simulation pipeline, RSS uncertainty, recommendations, and IDF export', () => {
       for (const sample of SAMPLE_LISTINGS) {
         const input = { ...sample.data, appliances: DEFAULT_APPLIANCES };
@@ -123,6 +136,7 @@
       }
     });
 
+    // 8. 네이버 부동산 전용 텍스트 패턴 + 지번/주용도 파서 검증
     test('Naver Land specific text format & jibun/purpose mappers work accurately', () => {
       const naverSample = '서울특별시 관악구 신림동 1422-10 월세 1,000/60 관리비 7만원(수도, 인터넷 포함) 공급/전용 33.1㎡/24.5㎡ 해당층/총층 5/5층 사용승인일 2014.05.12 방향 남향(거실 기준) 도시가스';
       const { extracted } = parseKoreanListingText(naverSample, 'https://new.land.naver.com/houses');
@@ -138,6 +152,25 @@
       assert(jibun.bun === '1422' && jibun.ji === '0010', `Jibun mismatch: ${JSON.stringify(jibun)}`);
       assert(mapMainPurposeToSpaceType('업무시설(오피스텔)') === 'officetel', 'Officetel mapping failed');
       assert(mapMainPurposeToSpaceType('제2종근린생활시설') === 'commercial', 'Commercial mapping failed');
+    });
+
+    // 9. 평수별 가전 자동 세팅, 용도별 에어컨 추천, 축열식 전기 보일러 명칭 검증
+    test('Area-based appliance presets, space-based cooling auto-set, and heating label', () => {
+      const tiny = getAppliancePresetsForArea(18, 'studio', 'middle_floor');
+      const mid = getAppliancePresetsForArea(42, 'tworoom', 'middle_floor');
+      const large = getAppliancePresetsForArea(84, 'apartment', 'middle_floor');
+      const semi = getAppliancePresetsForArea(24, 'studio', 'semi_basement');
+
+      const sumKwh = (apps) => apps.filter((a) => a.enabled).reduce((s, a) => s + (a.watts * a.hoursPerDay * 30) / 1000, 0);
+      assert(sumKwh(tiny.appliances) < sumKwh(mid.appliances), 'Tiny area appliance kWh should be < mid');
+      assert(sumKwh(mid.appliances) < sumKwh(large.appliances), 'Mid area appliance kWh should be < large');
+      assert(semi.appliances.find((a) => a.id === 'dehumidifier').enabled === true, 'Semi-basement should enable dehumidifier');
+
+      assert(getRecommendedCoolingSystem('officetel', 26, 2020).coolingSystem === 'ehp_system', 'Officetel should default to ehp_system');
+      assert(getRecommendedCoolingSystem('commercial', 33, 2015).coolingSystem === 'pac_commercial', 'Small commercial should default to pac_commercial');
+      assert(getRecommendedCoolingSystem('studio', 22, 2005).coolingSystem === 'fixed_ac', 'Old studio should default to fixed_ac');
+      assert(getRecommendedCoolingSystem('studio', 22, 2020).coolingSystem === 'inverter_ac', 'New studio should default to inverter_ac');
+      assert(HEATING_SYSTEMS.electric_storage.label === '축열식 전기 보일러', 'Electric storage label mismatch');
     });
 
     const summary = `\nSUMMARY: ${passed} passed, ${failed} failed`;

@@ -21,10 +21,10 @@ export function formatManWon(n) {
  */
 export function renderBuildingSectionSvg(floorPosition, pilotiRatioPct = 100) {
   const ratio = Math.max(0, Math.min(100, Number(pilotiRatioPct) || 0));
-  const activeFill = '#2563EB';
-  const activeStroke = '#1D4ED8';
-  const neutralFill = '#F1F5F9';
-  const neutralStroke = '#CBD5E1';
+  const activeFill = '#3AAEA9';
+  const activeStroke = '#2B8A86';
+  const neutralFill = '#F2F6F4';
+  const neutralStroke = '#C5D5D0';
 
   const isRoof = floorPosition === 'rooftop';
   const isTop = floorPosition === 'top_floor';
@@ -51,9 +51,9 @@ export function renderBuildingSectionSvg(floorPosition, pilotiRatioPct = 100) {
   return `
   <svg viewBox="0 0 240 176" class="section-svg" role="img" aria-label="${badgeText}">
     <!-- 하늘 & 지면 -->
-    <rect x="0" y="0" width="240" height="132" fill="#F8FAFC" rx="10" />
-    <rect x="0" y="132" width="240" height="44" fill="#E2E8F0" rx="0" />
-    <line x1="12" y1="132" x2="228" y2="132" stroke="#94A3B8" stroke-width="1.5" />
+    <rect x="0" y="0" width="240" height="132" fill="#F6FAF8" rx="10" />
+    <rect x="0" y="132" width="240" height="44" fill="#DCE6E2" rx="0" />
+    <line x1="12" y1="132" x2="228" y2="132" stroke="#89A2A7" stroke-width="1.5" />
 
     <!-- 옥탑방 -->
     <rect x="92" y="14" width="60" height="22" rx="2"
@@ -88,23 +88,23 @@ export function renderBuildingSectionSvg(floorPosition, pilotiRatioPct = 100) {
       isPiloti
         ? `
           <rect x="${bldgX}" y="108" width="${pilotiOpenW}" height="24"
-            fill="#FEF2F2" stroke="#FCA5A5" stroke-dasharray="3 2" stroke-width="1.2" />
+            fill="#FDF1EE" stroke="#E8A295" stroke-dasharray="3 2" stroke-width="1.2" />
           ${
             pilotiOpenW >= 18
-              ? `<line x1="${bldgX + 8}" y1="108" x2="${bldgX + 8}" y2="132" stroke="#475569" stroke-width="3" />`
+              ? `<line x1="${bldgX + 8}" y1="108" x2="${bldgX + 8}" y2="132" stroke="#567C83" stroke-width="3" />`
               : ''
           }
           ${
             pilotiOpenW >= 54
-              ? `<line x1="${bldgX + pilotiOpenW - 8}" y1="108" x2="${bldgX + pilotiOpenW - 8}" y2="132" stroke="#475569" stroke-width="3" />
-                 <text x="${bldgX + pilotiOpenW / 2}" y="123" text-anchor="middle" font-size="8.5" font-weight="700" fill="#DC2626">외기(주차장)</text>`
+              ? `<line x1="${bldgX + pilotiOpenW - 8}" y1="108" x2="${bldgX + pilotiOpenW - 8}" y2="132" stroke="#567C83" stroke-width="3" />
+                 <text x="${bldgX + pilotiOpenW / 2}" y="123" text-anchor="middle" font-size="8.5" font-weight="700" fill="#C94E3B">외기(주차장)</text>`
               : ''
           }
           ${
             pilotiClosedW > 0
               ? `<rect x="${bldgX + pilotiOpenW}" y="108" width="${pilotiClosedW}" height="24"
-                  fill="#E2E8F0" stroke="#CBD5E1" stroke-width="1.2" />
-                 ${pilotiClosedW >= 36 ? `<text x="${bldgX + pilotiOpenW + pilotiClosedW / 2}" y="123" text-anchor="middle" font-size="8" fill="#475569">하부세대</text>` : ''}`
+                  fill="#E4ECE9" stroke="#C5D5D0" stroke-width="1.2" />
+                 ${pilotiClosedW >= 36 ? `<text x="${bldgX + pilotiOpenW + pilotiClosedW / 2}" y="123" text-anchor="middle" font-size="8" fill="#3C595F">하부세대</text>` : ''}`
               : ''
           }
         `
@@ -127,17 +127,17 @@ export function renderBuildingSectionSvg(floorPosition, pilotiRatioPct = 100) {
     <!-- 열손실 강조 화살표 -->
     ${
       isTop || isRoof
-        ? `<text x="198" y="34" font-size="9" font-weight="700" fill="#E11D48">↑ 지붕 열손실</text>`
+        ? `<text x="198" y="34" font-size="9" font-weight="700" fill="#C94E3B">↑ 지붕 열손실</text>`
         : ''
     }
     ${
       isPiloti && ratio > 0
-        ? `<text x="12" y="122" font-size="8.5" font-weight="700" fill="#DC2626">냉기↑</text>`
+        ? `<text x="12" y="122" font-size="8.5" font-weight="700" fill="#C94E3B">냉기↑</text>`
         : ''
     }
 
     <!-- 하단 요약 캡션 -->
-    <text x="120" y="169" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1E293B">${badgeText}</text>
+    <text x="120" y="169" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1B3034">${badgeText}</text>
   </svg>`;
 }
 
@@ -147,16 +147,16 @@ export function renderBuildingSectionSvg(floorPosition, pilotiRatioPct = 100) {
 export function renderMonthlyStackedChart(monthlyBills) {
   if (!Array.isArray(monthlyBills) || monthlyBills.length === 0) return '';
 
-  const width = 620;
-  const height = 250;
-  const pad = { top: 24, right: 16, bottom: 38, left: 52 };
+  const width = 720;
+  const height = 285;
+  const pad = { top: 28, right: 18, bottom: 42, left: 56 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
   const maxTotal = Math.max(...monthlyBills.map((b) => b.realMonthlyTotalWon), 100000);
   // 보기 좋은 10만원 단위 눈금 상한
   const step = maxTotal > 1500000 ? 500000 : maxTotal > 800000 ? 250000 : 200000;
-  const yMax = Math.ceil((maxTotal * 1.1) / step) * step;
+  const yMax = Math.ceil((maxTotal * 1.12) / step) * step;
 
   const yTicks = [];
   for (let v = 0; v <= yMax; v += step) {
@@ -164,22 +164,22 @@ export function renderMonthlyStackedChart(monthlyBills) {
   }
 
   const slotW = plotW / 12;
-  const barW = Math.min(30, slotW * 0.62);
+  const barW = Math.min(36, slotW * 0.62);
 
   const colors = {
-    rent: '#334155',
-    fixed: '#6366F1',
-    gas: '#E11D48',
-    electric: '#F59E0B',
-    water: '#0D9488',
+    rent: '#567C83',
+    fixed: '#3AAEA9',
+    gas: '#D95F4B',
+    electric: '#E0A443',
+    water: '#A2D5AB',
   };
 
   const gridLines = yTicks
     .map((tick) => {
       const y = pad.top + plotH - (tick / yMax) * plotH;
       return `
-        <line x1="${pad.left}" y1="${y}" x2="${width - pad.right}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="3 3" />
-        <text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748B" class="tabular">${formatManWon(tick)}</text>
+        <line x1="${pad.left}" y1="${y}" x2="${width - pad.right}" y2="${y}" stroke="#DCE6E2" stroke-dasharray="3 3" />
+        <text x="${pad.left - 8}" y="${y + 4}" text-anchor="end" font-size="11.5" fill="#637E83" class="tabular">${formatManWon(tick)}</text>
       `;
     })
     .join('');
@@ -217,15 +217,15 @@ export function renderMonthlyStackedChart(monthlyBills) {
           ${rects}
           ${
             b.isProgressiveAlert
-              ? `<circle cx="${cx}" cy="${Math.max(10, topY - 8)}" r="4" fill="#DC2626" />`
+              ? `<circle cx="${cx}" cy="${Math.max(10, topY - 9)}" r="4.5" fill="#D95F4B" />`
               : ''
           }
-          <text x="${cx}" y="${Math.max(14, topY - (b.isProgressiveAlert ? 15 : 5))}" text-anchor="middle"
-            font-size="9.5" font-weight="${isPeak ? '700' : '500'}" fill="${isPeak ? '#0F172A' : '#64748B'}" class="tabular">
+          <text x="${cx}" y="${Math.max(15, topY - (b.isProgressiveAlert ? 17 : 6))}" text-anchor="middle"
+            font-size="10.8" font-weight="${isPeak ? '700' : '500'}" fill="${isPeak ? '#1B3034' : '#637E83'}" class="tabular">
             ${formatManWon(b.realMonthlyTotalWon)}
           </text>
-          <text x="${cx}" y="${height - 14}" text-anchor="middle" font-size="11"
-            font-weight="${isPeak ? '700' : '500'}" fill="${isPeak ? '#0F172A' : '#475569'}">${b.label}</text>
+          <text x="${cx}" y="${height - 15}" text-anchor="middle" font-size="12"
+            font-weight="${isPeak ? '700' : '500'}" fill="${isPeak ? '#1B3034' : '#3C595F'}">${b.label}</text>
         </g>
       `;
     })
@@ -235,7 +235,7 @@ export function renderMonthlyStackedChart(monthlyBills) {
     <div class="svg-chart-wrap">
       <svg viewBox="0 0 ${width} ${height}" class="monthly-chart-svg" role="img" aria-label="월별 실질 월세 및 공과금 추이 차트">
         ${gridLines}
-        <line x1="${pad.left}" y1="${pad.top + plotH}" x2="${width - pad.right}" y2="${pad.top + plotH}" stroke="#94A3B8" />
+        <line x1="${pad.left}" y1="${pad.top + plotH}" x2="${width - pad.right}" y2="${pad.top + plotH}" stroke="#89A2A7" />
         ${bars}
       </svg>
       <div class="chart-legend">
@@ -255,20 +255,20 @@ export function renderMonthlyStackedChart(monthlyBills) {
  */
 export function renderCostDonutChart(summary) {
   const items = [
-    { label: '명목 월세', value: summary.monthlyRent, color: '#334155' },
-    { label: '관리비·인터넷', value: summary.fixedNonRentMonthly, color: '#6366F1' },
-    { label: '가스·난방비', value: summary.avgGasWon, color: '#E11D48' },
-    { label: '전기요금', value: summary.avgElectricWon, color: '#F59E0B' },
-    { label: '수도요금', value: summary.avgWaterWon, color: '#0D9488' },
+    { label: '명목 월세', value: summary.monthlyRent, color: '#567C83' },
+    { label: '관리비·인터넷', value: summary.fixedNonRentMonthly, color: '#3AAEA9' },
+    { label: '가스·난방비', value: summary.avgGasWon, color: '#D95F4B' },
+    { label: '전기요금', value: summary.avgElectricWon, color: '#E0A443' },
+    { label: '수도요금', value: summary.avgWaterWon, color: '#A2D5AB' },
   ];
   if (summary.depositOpportunityMonthly > 0) {
-    items.push({ label: '보증금 기회비용', value: summary.depositOpportunityMonthly, color: '#8B5CF6' });
+    items.push({ label: '보증금 기회비용', value: summary.depositOpportunityMonthly, color: '#7D9EA4' });
   }
 
   const total = Math.max(1, items.reduce((s, i) => s + i.value, 0));
-  const r = 54;
-  const cx = 70;
-  const cy = 70;
+  const r = 64;
+  const cx = 86;
+  const cy = 86;
   const circumference = 2 * Math.PI * r;
   let offset = 0;
 
@@ -279,7 +279,7 @@ export function renderCostDonutChart(summary) {
       const dash = pct * circumference;
       const circle = `
         <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent"
-          stroke="${item.color}" stroke-width="18"
+          stroke="${item.color}" stroke-width="20"
           stroke-dasharray="${dash.toFixed(2)} ${(circumference - dash).toFixed(2)}"
           stroke-dashoffset="${(-offset).toFixed(2)}"
           transform="rotate(-90 ${cx} ${cy})" />
@@ -303,11 +303,11 @@ export function renderCostDonutChart(summary) {
 
   return `
     <div class="donut-grid">
-      <svg viewBox="0 0 140 140" class="donut-svg" role="img" aria-label="실질 월세 구성 비율">
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="#F1F5F9" stroke-width="18" />
+      <svg viewBox="0 0 172 172" class="donut-svg" role="img" aria-label="실질 월세 구성 비율">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="#EEF3F1" stroke-width="20" />
         ${circles}
-        <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="10" fill="#64748B">월 평균</text>
-        <text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="14" font-weight="800" fill="#0F172A" class="tabular">${formatManWon(total)}</text>
+        <text x="${cx}" y="${cy - 5}" text-anchor="middle" font-size="11" fill="#637E83">월 평균</text>
+        <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="16" font-weight="800" fill="#1B3034" class="tabular">${formatManWon(total)}</text>
       </svg>
       <div class="donut-legend">${legendRows}</div>
     </div>
@@ -320,11 +320,11 @@ export function renderCostDonutChart(summary) {
 export function renderHeatLossBars(heatLossShares = []) {
   const sorted = [...heatLossShares].sort((a, b) => b.sharePct - a.sharePct);
   const barColors = {
-    window: '#2563EB',
-    wall: '#475569',
-    floor: '#E11D48',
-    roof: '#D97706',
-    ventilation: '#0D9488',
+    window: '#3AAEA9',
+    wall: '#567C83',
+    floor: '#D95F4B',
+    roof: '#E0A443',
+    ventilation: '#7AB88A',
   };
 
   return sorted

@@ -11,6 +11,8 @@ import {
   LIFESTYLE_PRESETS,
   SAMPLE_LISTINGS,
   SPACE_TYPES,
+  getAppliancePresetsForArea,
+  getRecommendedCoolingSystem,
 } from '../data/presets.js';
 import { extractSigunguCodeFromAddress, inferClimateZoneFromAddress } from '../data/regions.js';
 import { generateEnergyPlusIdfSnippet, generateOpenStudioModelJson } from '../engine/openstudio-export.js';
@@ -50,9 +52,23 @@ const STORAGE_KEYS = {
 
 const MAX_HISTORY_ITEMS = 10;
 
+const initialPreset = getAppliancePresetsForArea(
+  SAMPLE_LISTINGS[0].data.areaM2,
+  SAMPLE_LISTINGS[0].data.spaceType,
+  SAMPLE_LISTINGS[0].data.floorPosition
+);
+
 const state = {
   ...JSON.parse(JSON.stringify(SAMPLE_LISTINGS[0].data)),
-  appliances: DEFAULT_APPLIANCES.map((a) => ({ ...a })),
+  appliances: initialPreset.appliances,
+  appliancePresetLabel: initialPreset.tierLabel,
+  appliancesCustomized: false,
+  coolingSystemCustomized: false,
+  coolingAutoReason: getRecommendedCoolingSystem(
+    SAMPLE_LISTINGS[0].data.spaceType,
+    SAMPLE_LISTINGS[0].data.areaM2,
+    SAMPLE_LISTINGS[0].data.permitYear
+  ).reason,
   ledgerVerified: false,
   pilotiRatioUserTouched: true,
   activeSampleId: SAMPLE_LISTINGS[0].id,
@@ -104,6 +120,9 @@ function setBanner(elId, message, type = '') {
   el.textContent = message;
 }
 
+/**
+ * 순차 위저드 단계 전환 (1~5)
+ */
 function goToStep(stepNum, { scrollTop = true } = {}) {
   const target = Math.max(1, Math.min(5, Number(stepNum) || 1));
   if (target === 5) {
@@ -131,6 +150,9 @@ function goToStep(stepNum, { scrollTop = true } = {}) {
   }
 }
 
+/**
+ * STEP 1: 4가지 입력 방식 전환 (직접 입력 / 화면 캡처 / 매물 링크·텍스트 / 주소·건축물대장)
+ */
 function selectInputMethod(method) {
   activeInputMethod = method;
   document.querySelectorAll('.method-card').forEach((card) => {
@@ -207,26 +229,55 @@ function renderSamplePills() {
   ).join('');
 }
 
+function applyAreaApplianceDefaults({ force = false } = {}) {
+  if (!force && state.appliancesCustomized) return;
+  const preset = getAppliancePresetsForArea(state.areaM2, state.spaceType, state.floorPosition);
+  state.appliances = preset.appliances;
+  state.appliancePresetLabel = preset.tierLabel;
+  state.appliancesCustomized = false;
+  renderApplianceList();
+}
+
+function applySpaceCoolingDefault({ force = false } = {}) {
+  if (!force && state.coolingSystemCustomized) return;
+  const rec = getRecommendedCoolingSystem(state.spaceType, state.areaM2, state.permitYear);
+  state.coolingSystem = rec.coolingSystem;
+  state.coolingAutoReason = rec.reason;
+  state.coolingPowerW = null;
+  state.coolingEfficiency = null;
+  state.coolingSystemCustomized = false;
+  if ($('coolingSystem')) $('coolingSystem').value = state.coolingSystem;
+  if ($('coolingPowerW')) $('coolingPowerW').value = '';
+  if ($('coolingEfficiency')) $('coolingEfficiency').value = '';
+}
+
 function renderApplianceList() {
   const container = $('applianceList');
   container.innerHTML = state.appliances
-    .map(
-      (app, idx) => `
+    .map((app, idx) => {
+      const kwh = Math.round(((Number(app.watts) || 0) * (Number(app.hoursPerDay) || 0) * 30) / 1000);
+      return `
     <div class="appliance-card ${app.enabled ? 'enabled' : ''}">
       <div class="appliance-top">
         <label class="appliance-name">
           <input type="checkbox" data-app-toggle="${idx}" ${app.enabled ? 'checked' : ''} />
           <span>${app.name}</span>
         </label>
-        <span class="auto-tag tabular">${Math.round((app.watts * app.hoursPerDay * 30) / 1000)}kWh</span>
+        <span class="auto-tag tabular" data-app-kwh="${idx}">월 ${kwh}kWh</span>
       </div>
       <div class="appliance-inputs">
-        <input type="number" class="input tabular" data-app-watts="${idx}" value="${app.watts}" min="0" max="15000" aria-label="${app.name} 소비전력(W)" />
-        <input type="number" class="input tabular" data-app-hours="${idx}" value="${app.hoursPerDay}" min="0" max="24" step="0.1" aria-label="${app.name} 하루 사용시간" />
+        <div class="input-unit-wrap">
+          <input type="number" class="input tabular" data-app-watts="${idx}" value="${app.watts}" min="0" max="15000" aria-label="${app.name} 소비전력(W)" />
+          <span class="input-unit">W</span>
+        </div>
+        <div class="input-unit-wrap">
+          <input type="number" class="input tabular" data-app-hours="${idx}" value="${app.hoursPerDay}" min="0" max="24" step="0.1" aria-label="${app.name} 하루 사용시간" />
+          <span class="input-unit">h/일</span>
+        </div>
       </div>
     </div>
-  `
-    )
+  `;
+    })
     .join('');
 }
 
@@ -275,6 +326,15 @@ function updateFormHelperUI() {
   const coolSys = COOLING_SYSTEMS[state.coolingSystem] || COOLING_SYSTEMS.inverter_ac;
   $('heatingSystemNote').textContent = heatSys.notes || '';
   $('coolingSystemNote').textContent = coolSys.notes || '';
+  if ($('coolingAutoTag')) {
+    if (state.coolingSystemCustomized) {
+      $('coolingAutoTag').textContent = '직접 선택';
+      $('coolingAutoTag').className = 'auto-tag';
+    } else {
+      $('coolingAutoTag').textContent = `자동 · ${state.coolingAutoReason || space.label}`;
+      $('coolingAutoTag').className = 'auto-tag verified';
+    }
+  }
   $('heatPowerEstTag').textContent =
     state.heatingPowerW > 0 ? '직접 입력' : `추정 ${Math.round(areaM2 * heatSys.capacityWPerM2).toLocaleString()}W`;
   $('coolPowerEstTag').textContent =
@@ -285,15 +345,39 @@ function updateFormHelperUI() {
   $('heatingTempVal').textContent = `${state.heatingTempC}°C`;
   $('coolingTempVal').textContent = `${state.coolingTempC}°C`;
 
+  const enabledApps = (state.appliances || []).filter((a) => a.enabled);
   const estMonthlyAppKwh = Math.round(
-    (state.appliances || [])
-      .filter((a) => a.enabled)
-      .reduce((acc, a) => acc + ((Number(a.watts) || 0) * (Number(a.hoursPerDay) || 0) * 30) / 1000, 0)
+    enabledApps.reduce((acc, a) => acc + ((Number(a.watts) || 0) * (Number(a.hoursPerDay) || 0) * 30) / 1000, 0)
   );
-  $('applianceSummaryKwh').textContent = `월 약 ${estMonthlyAppKwh}kWh`;
+  const estUnitWon = space.isCommercial ? 145 : 165;
+  const estAppWon = Math.round(estMonthlyAppKwh * estUnitWon);
+  const presetLabel =
+    state.appliancePresetLabel || getAppliancePresetsForArea(areaM2, state.spaceType, state.floorPosition).tierLabel;
+
+  if ($('appliancePresetBadge')) {
+    $('appliancePresetBadge').textContent = state.appliancesCustomized ? '사용자 수정됨' : '평수 자동 세팅';
+    $('appliancePresetBadge').className = state.appliancesCustomized ? 'auto-tag' : 'auto-tag verified';
+  }
+  if ($('appliancePresetDesc')) {
+    $('appliancePresetDesc').textContent = state.appliancesCustomized
+      ? `직접 수정한 값이 적용 중입니다. (${presetLabel} 기준 재적용 가능)`
+      : `${presetLabel}으로 W와 사용시간이 자동 세팅되었습니다.`;
+  }
+  if ($('applianceSummaryKwh')) {
+    $('applianceSummaryKwh').textContent = `월 약 ${estMonthlyAppKwh.toLocaleString('ko-KR')} kWh`;
+  }
+  if ($('applianceSummaryDetail')) {
+    $('applianceSummaryDetail').textContent = `선택 가전 ${enabledApps.length}개 · ${state.appliancesCustomized ? '직접 설정' : presetLabel}`;
+  }
+  if ($('applianceSummaryWon')) {
+    $('applianceSummaryWon').textContent = `단독 전기요금 약 ${formatWon(estAppWon)} 수준`;
+  }
   $('headerCompareCount').textContent = String(savedHistory.length);
 }
 
+/**
+ * 분석 실행 및 STEP 5 보고서 렌더링 + 기록 자동 저장
+ */
 function runAnalysisAndRenderReport({ autoSave = true } = {}) {
   updateFormHelperUI();
 
@@ -349,7 +433,7 @@ function runAnalysisAndRenderReport({ autoSave = true } = {}) {
           ? '<span class="auto-tag verified">우수</span>'
           : ratio <= 1.9
             ? '<span class="auto-tag">보통</span>'
-            : '<span class="auto-tag" style="background:#fff1f2;color:#be123c;">취약</span>';
+            : '<span class="auto-tag" style="background:#fdf1ee;color:#c94e3b;">취약</span>';
       return `<tr><td>${r.name}</td><td class="num"><strong>${r.cur}</strong></td><td class="num">${r.ref} 이하</td><td class="num">${verdict}</td></tr>`;
     })
     .join('');
@@ -399,14 +483,17 @@ function runAnalysisAndRenderReport({ autoSave = true } = {}) {
 function renderMonthDetailStrip(b) {
   if (!b) return;
   const alertHtml = b.isProgressiveAlert
-    ? `<strong style="color:#dc2626;">[${b.electricTierLabel}]</strong>`
-    : `<span style="color:#059669;">[${b.electricTierLabel}]</span>`;
+    ? `<strong style="color:#c94e3b;">[${b.electricTierLabel}]</strong>`
+    : `<span style="color:#276e4b;">[${b.electricTierLabel}]</span>`;
   $('monthDetailStrip').innerHTML = `
     <span><strong>${b.label}</strong> (${b.outdoorTempC}°C) · 실질 <strong>${formatWon(b.realMonthlyTotalWon)}</strong></span>
     <span>전기 ${b.electricKwh}kWh ${alertHtml} · 가스 ${formatWon(b.gasWon)} · 수도 ${formatWon(b.waterWon)}</span>
   `;
 }
 
+/**
+ * 이전 분석 기록 자동 저장 및 다중 매물 비교 (최대 10개)
+ */
 function saveCurrentToHistory({ forceNew = false } = {}) {
   if (!latestResult) {
     runAnalysisAndRenderReport({ autoSave: false });
@@ -551,6 +638,16 @@ function applyExtractedFields(extracted = {}) {
   if (gu && !$('sigunguCd').value) {
     $('sigunguCd').value = gu.sigunguCd;
   }
+  if (extracted.spaceType) {
+    const sp = SPACE_TYPES[extracted.spaceType];
+    if (sp) state.tariffType = sp.tariffType;
+  }
+  if (!extracted.coolingSystem && (extracted.spaceType || extracted.permitYear || extracted.areaM2)) {
+    applySpaceCoolingDefault({ force: false });
+  }
+  if (extracted.areaM2 || extracted.spaceType || extracted.floorPosition) {
+    applyAreaApplianceDefaults({ force: false });
+  }
   state.activeSampleId = null;
   syncFormFromState();
   updateFormHelperUI();
@@ -579,15 +676,18 @@ function downloadFile(filename, content, mime = 'text/plain;charset=utf-8') {
 }
 
 function bindEvents() {
+  // 상단 브랜드 클릭 -> Step 1
   $('brandHomeBtn').addEventListener('click', (e) => {
     e.preventDefault();
     goToStep(1);
   });
 
+  // 상단 스텝퍼 클릭 이동
   document.querySelectorAll('.stepper-item').forEach((btn) => {
     btn.addEventListener('click', () => goToStep(Number(btn.dataset.step)));
   });
 
+  // 다음 / 이전 버튼
   document.querySelectorAll('[data-next-step]').forEach((btn) => {
     btn.addEventListener('click', () => goToStep(Number(btn.dataset.nextStep)));
   });
@@ -595,8 +695,10 @@ function bindEvents() {
     btn.addEventListener('click', () => goToStep(Number(btn.dataset.prevStep)));
   });
 
+  // STEP 4 -> STEP 5 분석 보고서 실행
   $('btnRunAnalysis').addEventListener('click', () => goToStep(5));
 
+  // 보고서 -> 다른 집 새로 분석하기
   $('btnNewProperty').addEventListener('click', () => {
     state.propertyName = '';
     state.address = '';
@@ -611,6 +713,7 @@ function bindEvents() {
     goToStep(1);
   });
 
+  // 헤더 비교함 버튼 -> Step 5 보고서 비교 섹션으로 이동
   $('btnOpenHistoryDrawer').addEventListener('click', () => {
     goToStep(5, { scrollTop: false });
     setTimeout(() => {
@@ -618,6 +721,7 @@ function bindEvents() {
     }, 60);
   });
 
+  // STEP 1: 4가지 입력 방식 카드 클릭
   document.querySelectorAll('.method-card').forEach((card) => {
     card.addEventListener('click', () => {
       const method = card.dataset.method;
@@ -628,6 +732,7 @@ function bindEvents() {
     });
   });
 
+  // 샘플 매물 선택 -> 평수별 가전·설비와 함께 조건 불러오기
   $('samplePillsContainer').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sample-id]');
     if (!btn) return;
@@ -637,15 +742,22 @@ function bindEvents() {
     state.activeSampleId = sample.id;
     state.ledgerVerified = false;
     state.pilotiRatioUserTouched = true;
-    state.appliances = DEFAULT_APPLIANCES.map((a) => ({
-      ...a,
-      enabled: sample.data.floorPosition === 'semi_basement' && a.id === 'dehumidifier' ? true : a.enabled,
-    }));
+    state.appliancesCustomized = false;
+    state.coolingSystemCustomized = false;
+    const preset = getAppliancePresetsForArea(state.areaM2, state.spaceType, state.floorPosition);
+    state.appliances = preset.appliances;
+    state.appliancePresetLabel = preset.tierLabel;
+    state.coolingAutoReason = getRecommendedCoolingSystem(
+      state.spaceType,
+      state.areaM2,
+      state.permitYear
+    ).reason;
     syncFormFromState();
     updateFormHelperUI();
-    setBanner('importStatus', `"${sample.title}" 샘플을 불러왔습니다. 다음 단계에서 조건을 확인하거나 바로 보고서를 보세요.`, 'success');
+    setBanner('importStatus', `"${sample.title}" 샘플을 불러왔습니다. 아래 버튼을 눌러 조건을 확인하세요.`, 'success');
   });
 
+  // 화면 캡처 업로드 & Ctrl+V 붙여넣기 -> Gemini Vision 자동 추출
   async function handleListingScreenshotFile(file) {
     if (!file) return;
     if (!file.type || !file.type.startsWith('image/')) {
@@ -677,7 +789,7 @@ function bindEvents() {
       } else {
         applyExtractedFields(parsed);
         $('screenshotPreviewMeta').textContent = `${extractedCount}개 항목 자동 입력 완료`;
-        setBanner('importStatus', `캡처에서 ${extractedCount}개 항목을 자동 입력했습니다! [다음]을 눌러 확인해 주세요.`, 'success');
+        setBanner('importStatus', `캡처에서 ${extractedCount}개 항목을 자동 입력했습니다! 아래 버튼을 눌러 확인해 주세요.`, 'success');
       }
     } catch (err) {
       $('screenshotPreviewMeta').textContent = '판독 실패';
@@ -724,6 +836,7 @@ function bindEvents() {
     }
   });
 
+  // 링크 & 텍스트 추출
   $('listingUrl').addEventListener('input', (e) => {
     const p = detectListingPlatform(e.target.value);
     $('platformTag').textContent = p ? p.name : '링크 대기';
@@ -771,7 +884,7 @@ function bindEvents() {
     try {
       const { parsed } = await analyzeListingWithGemini(text, $('listingUrl').value, getStoredKey(STORAGE_KEYS.geminiKey));
       applyExtractedFields(parsed);
-      setBanner('importStatus', 'Gemini AI가 매물 정보를 자동 입력했습니다. [다음]에서 확인하세요.', 'success');
+      setBanner('importStatus', 'Gemini AI가 매물 정보를 자동 입력했습니다. 아래 버튼을 눌러 확인하세요.', 'success');
     } catch (err) {
       setBanner('importStatus', err.message, 'error');
     } finally {
@@ -780,6 +893,7 @@ function bindEvents() {
     }
   });
 
+  // 주소 검색 & 건축물대장 조회 (STEP 1, STEP 2 동기화)
   $('step1AddressInput').addEventListener('input', (e) => {
     state.address = e.target.value;
     $('address').value = e.target.value;
@@ -859,6 +973,8 @@ function bindEvents() {
         if (picked.isApartment) {
           state.spaceType = 'apartment';
           $('spaceType').value = 'apartment';
+          applySpaceCoolingDefault({ force: false });
+          applyAreaApplianceDefaults({ force: false });
         }
         if (picked.sigunguCd) $('sigunguCd').value = picked.sigunguCd;
         if (picked.bjdongCd) $('bjdongCd').value = picked.bjdongCd;
@@ -900,6 +1016,7 @@ function bindEvents() {
     }
   });
 
+  // 기본 폼 입력 양방향 바인딩
   const directInputs = [
     ['propertyName', 'string'],
     ['address', 'address'],
@@ -910,15 +1027,15 @@ function bindEvents() {
     ['internetFee', 'number'],
     ['spaceType', 'spaceType'],
     ['tariffType', 'string'],
-    ['areaM2', 'number'],
-    ['permitYear', 'number'],
+    ['areaM2', 'areaM2'],
+    ['permitYear', 'permitYear'],
     ['floorPosition', 'floorPosition'],
     ['pilotiRatioPct', 'piloti'],
     ['exposedWallCount', 'number'],
     ['orientation', 'string'],
     ['glazingType', 'string'],
     ['heatingSystem', 'string'],
-    ['coolingSystem', 'string'],
+    ['coolingSystem', 'coolingSystem'],
     ['heatingPowerW', 'nullableNumber'],
     ['heatingEfficiency', 'nullableNumber'],
     ['coolingPowerW', 'nullableNumber'],
@@ -956,6 +1073,23 @@ function bindEvents() {
           state.tariffType = sp.tariffType;
           $('tariffType').value = sp.tariffType;
         }
+        // 건물 용도에 맞춰 에어컨(냉방 설비) 및 가전기구 기본값 자동 세팅
+        applySpaceCoolingDefault({ force: true });
+        applyAreaApplianceDefaults({ force: false });
+      } else if (type === 'areaM2') {
+        state.areaM2 = Number(el.value) || 0;
+        applyAreaApplianceDefaults({ force: false });
+        if (!state.coolingSystemCustomized) {
+          applySpaceCoolingDefault({ force: false });
+        }
+      } else if (type === 'permitYear') {
+        state.permitYear = Number(el.value) || 0;
+        if (!state.coolingSystemCustomized) {
+          applySpaceCoolingDefault({ force: false });
+        }
+      } else if (type === 'coolingSystem') {
+        state.coolingSystem = el.value;
+        state.coolingSystemCustomized = true;
       } else if (type === 'floorPosition') {
         state.floorPosition = el.value;
         const fp = FLOOR_POSITIONS[el.value];
@@ -963,6 +1097,7 @@ function bindEvents() {
           state.pilotiRatioPct = fp.defaultPilotiRatio;
           $('pilotiRatioPct').value = fp.defaultPilotiRatio;
         }
+        applyAreaApplianceDefaults({ force: false });
       } else if (type === 'piloti') {
         state.pilotiRatioPct = Number(el.value) || 0;
         state.pilotiRatioUserTouched = true;
@@ -1014,6 +1149,7 @@ function bindEvents() {
     const toggleIdx = e.target.dataset.appToggle;
     if (toggleIdx !== undefined) {
       state.appliances[Number(toggleIdx)].enabled = e.target.checked;
+      state.appliancesCustomized = true;
       renderApplianceList();
       updateFormHelperUI();
     }
@@ -1022,12 +1158,31 @@ function bindEvents() {
     const wIdx = e.target.dataset.appWatts;
     const hIdx = e.target.dataset.appHours;
     if (wIdx !== undefined) {
-      state.appliances[Number(wIdx)].watts = Math.max(0, Number(e.target.value) || 0);
+      const i = Number(wIdx);
+      state.appliances[i].watts = Math.max(0, Number(e.target.value) || 0);
+      state.appliancesCustomized = true;
+      const badge = document.querySelector(`[data-app-kwh="${i}"]`);
+      if (badge) {
+        const kwh = Math.round((state.appliances[i].watts * state.appliances[i].hoursPerDay * 30) / 1000);
+        badge.textContent = `월 ${kwh}kWh`;
+      }
       updateFormHelperUI();
     } else if (hIdx !== undefined) {
-      state.appliances[Number(hIdx)].hoursPerDay = Math.min(24, Math.max(0, Number(e.target.value) || 0));
+      const i = Number(hIdx);
+      state.appliances[i].hoursPerDay = Math.min(24, Math.max(0, Number(e.target.value) || 0));
+      state.appliancesCustomized = true;
+      const badge = document.querySelector(`[data-app-kwh="${i}"]`);
+      if (badge) {
+        const kwh = Math.round((state.appliances[i].watts * state.appliances[i].hoursPerDay * 30) / 1000);
+        badge.textContent = `월 ${kwh}kWh`;
+      }
       updateFormHelperUI();
     }
+  });
+
+  $('btnResetAppliancesByArea').addEventListener('click', () => {
+    applyAreaApplianceDefaults({ force: true });
+    updateFormHelperUI();
   });
 
   $('btnAddAppliance').addEventListener('click', () => {
@@ -1043,6 +1198,7 @@ function bindEvents() {
       enabled: true,
       category: '사용자',
     });
+    state.appliancesCustomized = true;
     $('newAppName').value = '';
     $('newAppWatts').value = '';
     $('newAppHours').value = '';
@@ -1050,6 +1206,7 @@ function bindEvents() {
     updateFormHelperUI();
   });
 
+  // 월별 차트 클릭/호버 상세 갱신
   const handleMonthSelect = (e) => {
     const g = e.target.closest('[data-month-index]');
     if (!g || !latestResult) return;
@@ -1062,6 +1219,7 @@ function bindEvents() {
   $('monthlyChartContainer').addEventListener('click', handleMonthSelect);
   $('monthlyChartContainer').addEventListener('mouseover', handleMonthSelect);
 
+  // Gemini 심층 진단
   $('btnGenerateAiReport').addEventListener('click', async () => {
     if (!latestResult) return;
     const btn = $('btnGenerateAiReport');
@@ -1087,6 +1245,7 @@ function bindEvents() {
     }
   });
 
+  // 다중 매물 비교 / 기록 관리
   $('btnSaveCompare').addEventListener('click', () => {
     saveCurrentToHistory({ forceNew: false });
     $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1127,6 +1286,7 @@ function bindEvents() {
     }
   });
 
+  // 모달 관리
   $('btnOpenSettings').addEventListener('click', async () => {
     $('settingGeminiKey').value = getStoredKey(STORAGE_KEYS.geminiKey);
     $('settingLedgerKey').value = getStoredKey(STORAGE_KEYS.ledgerKey);
@@ -1203,6 +1363,7 @@ function bindEvents() {
   });
 }
 
+// 앱 초기화
 syncFormFromState();
 bindEvents();
 selectInputMethod('screenshot');
