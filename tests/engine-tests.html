@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>RealRent Energy Engine Unit Tests</title>
+  <style>
+    body { font-family: monospace; padding: 20px; background: #0f172a; color: #e2e8f0; }
+    .pass { color: #34d399; }
+    .fail { color: #f87171; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>RealRent Energy — JS Engine Automated Tests</h1>
+  <pre id="out">Running...</pre>
+  <script type="module">
+    import { lookupCodeUValues } from '../js/data/building-codes.js';
+    import { DEFAULT_APPLIANCES, SAMPLE_LISTINGS } from '../js/data/presets.js';
+    import { runBuildingEnergySimulation } from '../js/engine/physics.js';
+    import {
+      calcCityGasBill,
+      calcResidentialElectricBill,
+      calcWaterBill,
+      calculateRealRentCosts,
+    } from '../js/engine/tariffs.js';
+    import { evaluateUncertainty } from '../js/engine/uncertainty.js';
+    import { generateRecommendations } from '../js/engine/recommendations.js';
+    import { generateEnergyPlusIdfSnippet } from '../js/engine/openstudio-export.js';
+    import { parseKoreanListingText } from '../js/services/listing-parser.js';
+
+    const logs = [];
+    let passed = 0;
+    let failed = 0;
+
+    function test(name, fn) {
+      try {
+        fn();
+        passed++;
+        logs.push(`<span class="pass">PASS</span> ${name}`);
+      } catch (e) {
+        failed++;
+        logs.push(`<span class="fail">FAIL</span> ${name}: ${e.message}`);
+      }
+    }
+
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg || 'Assertion failed');
+    }
+
+    // 1. 국토부 열관류율 연도별 추이 검증 (2018+ < 2009 < 1995)
+    test('Building code U-values strictly improve from 1995 -> 2009 -> 2020', () => {
+      const u1995 = lookupCodeUValues(1995, 'central2', false);
+      const u2009 = lookupCodeUValues(2009, 'central2', false);
+      const u2020 = lookupCodeUValues(2020, 'central2', false);
+      assert(u2020.wall === 0.17, `Expected 2020 central2 wall 0.17, got ${u2020.wall}`);
+      assert(u2020.window === 1.0, `Expected 2020 central2 window 1.0, got ${u2020.window}`);
+      assert(u1995.wall > u2009.wall && u2009.wall > u2020.wall, 'Wall U-value monotonicity failed');
+    });
+
+    // 2. 필로티 걸침 비율(0% vs 50% vs 100%)에 따른 겨울 난방부하 단조 증가 검증
+    test('Piloti exposure ratio (0% -> 50% -> 100%) increases heating demand monotonically', () => {
+      const base = { ...SAMPLE_LISTINGS[0].data, appliances: DEFAULT_APPLIANCES };
+      const s0 = runBuildingEnergySimulation({ ...base, pilotiRatioPct: 0 });
+      const s50 = runBuildingEnergySimulation({ ...base, pilotiRatioPct: 50 });
+      const s100 = runBuildingEnergySimulation({ ...base, pilotiRatioPct: 100 });
+      assert(s0.annual.heatingThermalKwh < s50.annual.heatingThermalKwh, '0% should be < 50%');
+      assert(s50.annual.heatingThermalKwh < s100.annual.heatingThermalKwh, '50% should be < 100%');
+    });
+
+    // 3. 도면 실측값 최우선 오버라이드 검증
+    test('Blueprint U-value override takes strict priority over permit year code', () => {
+      const base = { ...SAMPLE_LISTINGS[0].data, permitYear: 1995, appliances: DEFAULT_APPLIANCES };
+      const simCode = runBuildingEnergySimulation({ ...base, blueprintOverrideEnabled: false });
+      const simBp = runBuildingEnergySimulation({
+        ...base,
+        blueprintOverrideEnabled: true,
+        blueprintUValues: { wall: 0.15, roof: 0.15, floor: 0.15, window: 0.85, shgc: 0.38 },
+      });
+      assert(simBp.envelope.uWall === 0.15, 'Blueprint wall U not applied');
+      assert(simBp.annual.heatingThermalKwh < simCode.annual.heatingThermalKwh * 0.65, 'Blueprint passive U should greatly reduce heating');
+    });
+
+    // 4. 2026 KEPCO 주택용 누진제 검증 (하계 구간 확대 & 전력산업기반기금 2.7%)
+    test('2026 KEPCO residential tariff: summer 350kWh is tier 2, winter 420kWh is tier 3', () => {
+      const aug350 = calcResidentialElectricBill(350, 8);
+      const jan420 = calcResidentialElectricBill(420, 1);
+      assert(aug350.tier === 2, `Aug 350kWh should be tier 2, got ${aug350.tier}`);
+      assert(jan420.tier === 3, `Jan 420kWh should be tier 3, got ${jan420.tier}`);
+      assert(jan420.isProgressiveAlert === true, 'Tier 3 alert should be true');
+      assert(jan420.totalWon > aug350.totalWon, 'Winter 420kWh tier 3 must cost more than summer 350kWh tier 2');
+    });
+
+    // 5. 2026 서울시 상하수도 요금 & 도시가스 MJ 요금 검증
+    test('2026 Seoul water tariff (10 tons = 13,380 won) and city gas bill', () => {
+      const w = calcWaterBill(10);
+      assert(w.totalWon === 13380, `Expected 13380, got ${w.totalWon}`);
+      const g = calcCityGasBill(500, 'central2');
+      assert(g.mj === 1800, `Expected 1800 MJ, got ${g.mj}`);
+      assert(g.totalWon > 40000 && g.totalWon < 50000, `Unexpected gas bill ${g.totalWon}`);
+    });
+
+    // 6. 한국어 매물 텍스트 파서 검증
+    test('Korean listing text parser extracts rent, deposit, mgmt, area, year, piloti, orientation', () => {
+      const sample = '서울 마포구 망원동 원룸 보증금 1000/월세 60 관리비 7만(수도포함) 전용 26.5㎡ 2012년 준공 필로티 2층/5층 남서향 도시가스';
+      const { extracted } = parseKoreanListingText(sample, 'https://www.zigbang.com/items/123');
+      assert(extracted.deposit === 10000000, 'Deposit mismatch');
+      assert(extracted.monthlyRent === 600000, 'Rent mismatch');
+      assert(extracted.managementFee === 70000, 'Mgmt mismatch');
+      assert(extracted.includeWaterInMgmt === true, 'Water included flag mismatch');
+      assert(extracted.areaM2 === 26.5, 'Area mismatch');
+      assert(extracted.permitYear === 2012, 'Year mismatch');
+      assert(extracted.floorPosition === 'piloti_second', 'Floor mismatch');
+      assert(extracted.orientation === 'SW', 'Orientation mismatch');
+      assert(extracted.climateZone === 'central2', 'Climate zone mismatch');
+    });
+
+    // 7. 전체 파이프라인 + 오차 전파 + 개선안 + EnergyPlus IDF 내보내기 검증
+    test('Full simulation pipeline, RSS uncertainty, recommendations, and IDF export', () => {
+      for (const sample of SAMPLE_LISTINGS) {
+        const input = { ...sample.data, appliances: DEFAULT_APPLIANCES };
+        const sim = runBuildingEnergySimulation(input);
+        const cost = calculateRealRentCosts(input, sim);
+        const unc = evaluateUncertainty(input, sim, cost);
+        const recs = generateRecommendations(input, sim, cost);
+        const idf = generateEnergyPlusIdfSnippet(input, sim);
+        assert(cost.summary.avgRealMonthlyWon >= input.monthlyRent, `Real rent < nominal for ${sample.id}`);
+        assert(unc.utilityUncertaintyPct > 0 && unc.confidenceScore >= 55, `Uncertainty invalid for ${sample.id}`);
+        assert(recs.preContractChecklist.length >= 4, `Checklist missing for ${sample.id}`);
+        assert(idf.includes('WindowMaterial:SimpleGlazingSystem'), 'IDF snippet incomplete');
+      }
+    });
+
+    const summary = `\nSUMMARY: ${passed} passed, ${failed} failed`;
+    document.getElementById('out').innerHTML = logs.join('\n') + summary;
+    window.__TEST_SUMMARY__ = { passed, failed };
+  </script>
+</body>
+</html>

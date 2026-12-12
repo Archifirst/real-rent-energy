@@ -1,0 +1,9 @@
+{
+  "name": "실월세 Lab — 건물 에너지 기반 실질 월세 시뮬레이터",
+  "short_name": "실월세 Lab",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f7f8fa",
+  "theme_color": "#1e293b",
+  "description": "건축물 단열성능(열관류율)·층 위치(필로티·반지하·옥탑)·냉난방 설비·2026 누진제 요금을 반영해 실질 월세를 정밀 추정하는 웹 앱"
+}
