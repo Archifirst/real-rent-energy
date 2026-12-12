@@ -21,7 +21,9 @@ import {
   FLOOR_POSITIONS,
   HEATING_SYSTEMS,
   SPACE_TYPES,
+  STORAGE_BOILER_TEMP_PROFILES,
   calculateWaterAndHotWater,
+  getDefaultStorageBoilerConfig,
 } from '../data/presets.js';
 
 export const EIGHT_DIRECTIONS = ['S', 'SE', 'SW', 'E', 'W', 'NE', 'NW', 'N'];
@@ -226,9 +228,10 @@ export function runBuildingEnergySimulation(input) {
   const hTotal = hTransmission + hVentilation;
 
   // 5. 설비 정격 용량(W) 및 효율 산출 (미입력 시 전용면적 기반 표준치 추정)
+  const minHeatW = heatSys.minPowerW || 0;
   const heatingCapacityW = input.heatingPowerW > 0
     ? Number(input.heatingPowerW)
-    : Math.round(areaM2 * heatSys.capacityWPerM2);
+    : Math.max(minHeatW, Math.round(areaM2 * heatSys.capacityWPerM2));
   const heatingEfficiency = input.heatingEfficiency > 0
     ? Number(input.heatingEfficiency)
     : heatSys.efficiency;
@@ -241,9 +244,11 @@ export function runBuildingEnergySimulation(input) {
     : coolSys.efficiency;
 
   // 6. 생활·운전 조건 및 물·급탕(온수) 사용량 산출
+  const isStorageBoiler = heatSys.id === 'electric_storage';
+  const maxHeatHours = heatSys.maxHeatingHours || 24;
   const occupants = clamp(input.occupants ?? space.defaultOccupants, 1, 10);
   const occupancyHours = clamp(input.occupancyHoursPerDay ?? 12, 1, 24);
-  const heatingHours = clamp(input.heatingHoursPerDay ?? 8, 0, 24);
+  const heatingHours = clamp(input.heatingHoursPerDay ?? (isStorageBoiler ? 10 : 8), 0, maxHeatHours);
   const coolingHours = clamp(input.coolingHoursPerDay ?? 6, 0, 24);
   const tHeatSet = clamp(input.heatingTempC ?? 21, 12, 30);
   const tCoolSet = clamp(input.coolingTempC ?? 25, 16, 32);
@@ -251,7 +256,35 @@ export function runBuildingEnergySimulation(input) {
   const waterCalc = calculateWaterAndHotWater(input.waterUsage, occupants, space.id);
   const hotWaterTonsPerMonth = waterCalc.hotWaterTons;
 
-  const heatIntermittent = calcIntermittentFactor(heatingHours, 0.72);
+  // 축열식 전기보일러 전용 물리 파라미터 (KS C 9805 탱크 용량·방열계수·계절별 축열온도)
+  const storageDefaults = getDefaultStorageBoilerConfig();
+  const storageCfg = {
+    useOffPeakMeter: input.storageBoiler?.useOffPeakMeter ?? storageDefaults.useOffPeakMeter,
+    tempProfile: STORAGE_BOILER_TEMP_PROFILES[input.storageBoiler?.tempProfile]
+      ? input.storageBoiler.tempProfile
+      : storageDefaults.tempProfile,
+  };
+  const storageProfile = STORAGE_BOILER_TEMP_PROFILES[storageCfg.tempProfile];
+  // 전용면적 기반 축열조 용량(L): 200~1200L (원룸 24㎡ ≈ 250L, 투룸 42㎡ ≈ 400L, 84㎡ ≈ 800L)
+  const tankVolumeL = isStorageBoiler
+    ? clamp(Math.round((areaM2 * 9.5) / 50) * 50, 200, 1200)
+    : 0;
+  // 원통형 축열조 표면적 A ≈ 5.54 * V^(2/3) (높이/지름 ≈ 1.8)
+  const tankSurfaceAreaM2 = isStorageBoiler
+    ? Number((5.54 * Math.pow(tankVolumeL / 1000, 2 / 3)).toFixed(2))
+    : 0;
+  // 우레탄 단열 탱크 + 노즐/배관 열교 기준 U ≈ 0.72 W/(m²·K) × 연식 보정계수
+  const tankAgeFactor = permitYear < 2010 ? 1.18 : permitYear < 2018 ? 1.06 : 0.95;
+  const tankUaWPerK = isStorageBoiler
+    ? Number((tankSurfaceAreaM2 * 0.72 * tankAgeFactor).toFixed(2))
+    : 0;
+
+  // 축열식 전기보일러는 심야(최대 10h)에 열을 저장해 주간(24h) 방열하므로
+  // 심야 충전시간 10h 선택 시 주간 실내 난방 커버리지(≈18~20h 연속 난방 수준)로 환산
+  const effectiveHeatingHoursForNeed = isStorageBoiler
+    ? Math.min(22, heatingHours * 2.0)
+    : heatingHours;
+  const heatIntermittent = calcIntermittentFactor(effectiveHeatingHoursForNeed, isStorageBoiler ? 0.78 : 0.72);
   const coolIntermittent = calcIntermittentFactor(coolingHours, 0.65);
 
   // 한국 철근콘크리트 구조 기준 열용량 파라미터 a (옥탑 경량구조는 열용량 낮음)
@@ -265,6 +298,10 @@ export function runBuildingEnergySimulation(input) {
   let annualCoolingElectricKwh = 0;
   let annualApplianceKwh = 0;
   let annualDhwKwh = 0;
+  let annualStandbyLossKwh = 0;
+  let annualOffPeakElectricKwh = 0;
+  let annualDaytimeTopupKwh = 0;
+  const storageShortageMonths = [];
 
   for (let m = 0; m < 12; m++) {
     const days = DAYS_IN_MONTH[m];
@@ -301,10 +338,10 @@ export function runBuildingEnergySimulation(input) {
     const qTotalGainKwh = qSolarTotalKwh + qInternalKwh;
 
     // 7-3. 난방 부하 계산 (ISO 52016/13790 월별 열수지)
-    // 외기온도가 설정온도보다 낮을 때 난방 검토 (외기온 17°C 이하 구간, 일교차 보정 포함)
+    // 외기온도가 설정온도보다 낮고 비하절기(외기온 19.5°C 미만)일 때 난방 가동 (여름철 고온 설정 시 오가동 방지)
     let qHeatNeedKwh = 0;
     const deltaTHeat = tHeatSet - tOut;
-    if (deltaTHeat > 1.5 && heatingHours > 0) {
+    if (!isSummerMonth && tOut < 19.5 && deltaTHeat > 1.5 && heatingHours > 0) {
       // 일교차(야간 저온)로 인해 월평균 13~17°C 구간에서도 간헐 난방 발생 보정
       const effectiveDeltaT = deltaTHeat + (tOut < 16 && tOut > 5 ? 1.2 : 0);
       const qHeatLossKwh = (hTotal * effectiveDeltaT * hoursInMonth) / 1000;
@@ -315,9 +352,9 @@ export function runBuildingEnergySimulation(input) {
     }
 
     // 7-4. 냉방 부하 계산 (ISO 52016/13790)
-    // 한국 여름철(습구/잠열 부하 + 주간 최고기온 피크) 반영
+    // 한국 여름철(습구/잠열 부하 + 주간 최고기온 피크) 및 낮은 냉방 설정온도(16~19°C) 간절기 운전 반영
     let qCoolNeedKwh = 0;
-    if ((tOut >= 19.5 || isSummerMonth) && coolingHours > 0 && coolSys.id !== 'none') {
+    if ((tOut + 2.5 >= tCoolSet || tOut >= 19.5 || isSummerMonth) && !isWinterMonth && coolingHours > 0 && coolSys.id !== 'none') {
       // 주간 냉방 시간대는 월평균 기온보다 약 +3.2°C 높음 (일최고기온 반영)
       const tOutDayPeak = tOut + (isSummerMonth ? 3.2 : 2.0);
       const qCoolLossKwh = Math.max(0, (hTotal * Math.max(0, tCoolSet - tOutDayPeak) * hoursInMonth) / 1000);
@@ -350,14 +387,66 @@ export function runBuildingEnergySimulation(input) {
       coolingElectricKwh = qCoolNeedKwh / coolingEfficiency;
     }
 
-    // 7-6. 급탕(온수) 및 취사 에너지 (열역학 Q = m·c_p·ΔT 기반, 생활 물사용 + 추가 급탕량 연동)
+    // 7-6. 급탕(온수) 및 축열조 방열(대기열)손실 에너지 (열역학 Q = m·c_p·ΔT 기반)
     // - 급수온도 T_cold(m): 기상청 지중온도(서울 1월 5.0°C ~ 8월 22.5°C) 연동
-    // - 온수 사용온도 40°C 기준 + 배관/보일러 대기손실 12% 보정
+    // - 축열식 전기보일러는 탱크 방열손실을 별도 물리식으로 계산하므로 배관손실 4%만 반영(이중계산 방지)
     const tSupplyWaterC = weather.groundTempC[m] ?? 12.0;
     const deltaTDhw = Math.max(10, 40 - tSupplyWaterC);
-    const dhwThermalKwh = hotWaterTonsPerMonth * WATER_HEAT_CAPACITY_KWH_TON_K * deltaTDhw * 1.12;
-    // 급탕 연료: 가스보일러/지역난방은 해당 열원 효율, 전기난방 계열은 전기온수기(효율 0.92)
-    const dhwFuelKwh = dhwThermalKwh / (heatSys.fuel === 'gas' || heatSys.fuel === 'district' ? heatingEfficiency : 0.92);
+    const dhwPipingFactor = isStorageBoiler ? 1.04 : 1.12;
+    const dhwThermalKwh = hotWaterTonsPerMonth * WATER_HEAT_CAPACITY_KWH_TON_K * deltaTDhw * dhwPipingFactor;
+    // 급탕 연료: 가스보일러/지역난방/축열식보일러는 해당 열원 효율, 기타 전기난방은 전기온수기(효율 0.92)
+    const dhwFuelKwh = dhwThermalKwh / (
+      heatSys.fuel === 'gas' || heatSys.fuel === 'district' || isStorageBoiler
+        ? heatingEfficiency
+        : 0.92
+    );
+
+    // 축열식 전기보일러 계절별 설정온도 & 물 식는 속도(탱크 대기·방열 열손실) 계산
+    let tankSetTempC = null;
+    let tankAmbientTempC = null;
+    let standbyLossKwh = 0;
+    let coolingRateCPerDay = 0;
+    let offPeakElectricKwh = 0;
+    let daytimeTopupElectricKwh = 0;
+
+    if (isStorageBoiler) {
+      tankSetTempC = storageProfile.monthlySetTempC[m];
+      // 보일러실/다용도실 주변온도: 외기 55% + 실내(18°C) 45% 혼합 (반지하 지중 보온, 옥탑 외기 노출 보정)
+      const baseAmb = 0.55 * tOut + 0.45 * 18;
+      tankAmbientTempC =
+        input.floorPosition === 'semi_basement'
+          ? Math.max(baseAmb, 6.5)
+          : input.floorPosition === 'rooftop'
+            ? baseAmb - 2.0
+            : baseAmb;
+      const boilerActiveThisMonth = qHeatNeedKwh > 0 || hotWaterTonsPerMonth > 0;
+      if (boilerActiveThisMonth) {
+        // 주간 난방/급탕 방출에 따른 하루 평균 탱크 수온 (난방기 -9°C, 급탕전용기 -4°C)
+        const avgTankTempC = Math.max(35, tankSetTempC - (qHeatNeedKwh > 0 ? 9 : 4));
+        const deltaTStandby = Math.max(0, avgTankTempC - tankAmbientTempC);
+        const dailyStandbyKwh = (tankUaWPerK * deltaTStandby * 24) / 1000;
+        standbyLossKwh = (dailyStandbyKwh * days) / heatingEfficiency;
+        // 하루 물 식는 속도 (°C/일) = 일 방열손실(kWh) / (탱크용량(톤) × 1.163)
+        coolingRateCPerDay = tankVolumeL > 0
+          ? Number((dailyStandbyKwh / ((tankVolumeL / 1000) * WATER_HEAT_CAPACITY_KWH_TON_K)).toFixed(1))
+          : 0;
+      }
+
+      const totalBoilerElecKwh = heatingFuelKwh + dhwFuelKwh + standbyLossKwh;
+      // 심야 통전 시간(최대 10시간, 여름 급탕전용 시 최소 급탕 가열시간 허용) 내 충전 상한
+      const effectiveOffPeakHours = qHeatNeedKwh > 0 ? Math.min(10, heatingHours) : 10;
+      const maxOffPeakElecKwh = (heatingCapacityW / 1000) * effectiveOffPeakHours * days;
+
+      if (storageCfg.useOffPeakMeter) {
+        if (totalBoilerElecKwh <= maxOffPeakElecKwh) {
+          offPeakElectricKwh = totalBoilerElecKwh;
+        } else {
+          offPeakElectricKwh = maxOffPeakElecKwh;
+          daytimeTopupElectricKwh = totalBoilerElecKwh - maxOffPeakElecKwh;
+          storageShortageMonths.push(MONTH_LABELS[m]);
+        }
+      }
+    }
 
     // 반지하/1층 결로 제습 추가전력 (장마·겨울 결로)
     const extraHumidityElecKwh =
@@ -365,8 +454,8 @@ export function runBuildingEnergySimulation(input) {
         ? floorPos.humidityPenaltyKwh
         : 0;
 
-    // 7-7. 에너지원별(전기 kWh, 도시가스 kWh열량, 지역난방 kWh열량) 합산
-    let totalElectricKwh = appData.totalKwh + coolingElectricKwh + heatingAuxElecKwh + extraHumidityElecKwh;
+    // 7-7. 에너지원별(일반전기 kWh, 심야전기 kWh, 도시가스 kWh열량, 지역난방 kWh열량) 합산
+    let generalElectricKwh = appData.totalKwh + coolingElectricKwh + heatingAuxElecKwh + extraHumidityElecKwh;
     let totalGasThermalKwh = 0;
     let totalDistrictThermalKwh = 0;
 
@@ -379,10 +468,17 @@ export function runBuildingEnergySimulation(input) {
       }
     } else if (heatSys.fuel === 'district') {
       totalDistrictThermalKwh += heatingFuelKwh + dhwFuelKwh;
+    } else if (isStorageBoiler) {
+      if (!storageCfg.useOffPeakMeter) {
+        // 심야계량기 미설치 시 일반 주택용/일반용 전기에 합산
+        generalElectricKwh += heatingFuelKwh + dhwFuelKwh + standbyLossKwh;
+      }
     } else {
-      // 전기 난방 (축열식, 전기판넬, EHP 등) + 전기온수기
-      totalElectricKwh += heatingFuelKwh + dhwFuelKwh;
+      // 전기판넬, EHP 등 일반 전기 난방 + 전기온수기
+      generalElectricKwh += heatingFuelKwh + dhwFuelKwh;
     }
+
+    const totalElectricKwh = generalElectricKwh + offPeakElectricKwh + daytimeTopupElectricKwh;
 
     annualHeatingThermalKwh += qHeatNeedKwh;
     annualCoolingThermalKwh += qCoolNeedKwh;
@@ -390,6 +486,9 @@ export function runBuildingEnergySimulation(input) {
     annualCoolingElectricKwh += coolingElectricKwh;
     annualApplianceKwh += appData.totalKwh;
     annualDhwKwh += dhwFuelKwh;
+    annualStandbyLossKwh += standbyLossKwh;
+    annualOffPeakElectricKwh += offPeakElectricKwh;
+    annualDaytimeTopupKwh += daytimeTopupElectricKwh;
 
     monthly.push({
       month: m + 1,
@@ -400,7 +499,14 @@ export function runBuildingEnergySimulation(input) {
       heatingFuelKwh: Number(heatingFuelKwh.toFixed(1)),
       coolingElectricKwh: Number(coolingElectricKwh.toFixed(1)),
       dhwFuelKwh: Number(dhwFuelKwh.toFixed(1)),
+      standbyLossKwh: Number(standbyLossKwh.toFixed(1)),
+      tankSetTempC,
+      tankAmbientTempC: tankAmbientTempC !== null ? Number(tankAmbientTempC.toFixed(1)) : null,
+      coolingRateCPerDay,
       applianceKwh: Number(appData.totalKwh.toFixed(1)),
+      generalElectricKwh: Number(generalElectricKwh.toFixed(1)),
+      offPeakElectricKwh: Number(offPeakElectricKwh.toFixed(1)),
+      daytimeTopupElectricKwh: Number(daytimeTopupElectricKwh.toFixed(1)),
       totalElectricKwh: Number(totalElectricKwh.toFixed(1)),
       totalGasThermalKwh: Number(totalGasThermalKwh.toFixed(1)),
       totalDistrictThermalKwh: Number(totalDistrictThermalKwh.toFixed(1)),
@@ -446,6 +552,7 @@ export function runBuildingEnergySimulation(input) {
     envelope: {
       source: envelopeSource,
       eraLabel: codeU.eraLabel,
+      climateZoneId: weather.climateZone,
       climateZoneName: weather.climateZoneName,
       weatherStationId: weather.stationId,
       weatherStationCode: weather.stationCode,
@@ -489,10 +596,34 @@ export function runBuildingEnergySimulation(input) {
       coolingElectricKwh: Math.round(annualCoolingElectricKwh),
       applianceKwh: Math.round(annualApplianceKwh),
       dhwKwh: Math.round(annualDhwKwh),
+      standbyLossKwh: Math.round(annualStandbyLossKwh),
+      offPeakElectricKwh: Math.round(annualOffPeakElectricKwh),
+      daytimeTopupKwh: Math.round(annualDaytimeTopupKwh),
       heatingIntensityKwhM2: Number(heatingIntensity.toFixed(1)),
       coolingIntensityKwhM2: Number(coolingIntensity.toFixed(1)),
       energyPerformanceGrade,
     },
+    storageBoiler: isStorageBoiler
+      ? {
+          enabled: true,
+          useOffPeakMeter: storageCfg.useOffPeakMeter,
+          tempProfile: storageCfg.tempProfile,
+          tempProfileLabel: storageProfile.shortLabel,
+          maxOffPeakHours: maxHeatHours,
+          appliedHeatingHours: heatingHours,
+          tankVolumeL,
+          tankSurfaceAreaM2,
+          tankUaWPerK,
+          winterSetTempC: storageProfile.monthlySetTempC[0],
+          shoulderSetTempC: storageProfile.monthlySetTempC[3],
+          summerSetTempC: storageProfile.monthlySetTempC[7],
+          winterCoolingRateCPerDay: monthly[0]?.coolingRateCPerDay ?? 0,
+          summerCoolingRateCPerDay: monthly[7]?.coolingRateCPerDay ?? 0,
+          avgMonthlyStandbyKwh: Math.round(annualStandbyLossKwh / 12),
+          annualStandbyLossKwh: Math.round(annualStandbyLossKwh),
+          shortageMonths: storageShortageMonths,
+        }
+      : { enabled: false },
     water: waterCalc,
     monthly,
   };

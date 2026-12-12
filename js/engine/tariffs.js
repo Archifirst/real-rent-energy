@@ -107,6 +107,40 @@ export function calcCommercialElectricBill(kwhInput, monthNumber, contractKw = 5
 }
 
 /**
+ * 한국전력공사 심야전력(갑) 월간 요금 계산 (2025~2026 공식 단가 기준)
+ * - 적용시간: 심야 10시간 (한전 표준 22:00~08:00 / 구형 타임스위치 23:00~09:00)
+ * - 동계(11~2월): 103.5원/kWh, 기타계절(3~10월): 82.1원/kWh
+ * - 심야 축열용량 초과분(주간 보조가열 발생 시): 기타시간 단가 115.1원/kWh 적용
+ * - 월 최저요금: 20kWh 상당액
+ */
+export function calcOffPeakElectricBill(offPeakKwhInput, monthNumber, daytimeTopupKwhInput = 0) {
+  const rawOffPeak = Math.max(0, Number(offPeakKwhInput) || 0);
+  const daytimeTopup = Math.max(0, Number(daytimeTopupKwhInput) || 0);
+  const isWinter = monthNumber === 11 || monthNumber === 12 || monthNumber === 1 || monthNumber === 2;
+  const offPeakUnit = isWinter ? 103.5 : 82.1;
+  const daytimeUnit = 115.1;
+
+  // 월 최저요금 20kWh 적용
+  const billedOffPeakKwh = Math.max(20, rawOffPeak);
+  const totalBilledKwh = billedOffPeakKwh + daytimeTopup;
+  const energyCharge = billedOffPeakKwh * offPeakUnit + daytimeTopup * daytimeUnit;
+  const climateCharge = totalBilledKwh * CLIMATE_ENV_CHARGE_PER_KWH;
+  const fuelAdjCharge = totalBilledKwh * FUEL_ADJ_CHARGE_PER_KWH;
+  const subtotal = energyCharge + climateCharge + fuelAdjCharge;
+  const vat = Math.round(subtotal * ELECTRIC_VAT_RATE);
+  const fund = Math.floor((subtotal * ELECTRIC_FUND_RATE) / 10) * 10;
+  const total = Math.floor((subtotal + vat + fund) / 10) * 10;
+
+  return {
+    totalWon: total,
+    unitPrice: offPeakUnit,
+    isWinter,
+    billedKwh: Number(totalBilledKwh.toFixed(1)),
+    subtotal: Math.round(subtotal),
+  };
+}
+
+/**
  * 도시가스 월간 요금 계산 (열량 kWh -> MJ 변환)
  */
 export function calcCityGasBill(gasThermalKwh, climateZoneId = 'central2') {
@@ -171,16 +205,26 @@ export function calculateRealRentCosts(input, simResult) {
   const waterTons = simResult?.water?.totalWaterTons ?? (Number(input.waterTonsPerMonth) || 6.0);
   const waterBillRaw = calcWaterBill(waterTons).totalWon;
 
+  const useOffPeakMeter = Boolean(simResult?.storageBoiler?.enabled && simResult?.storageBoiler?.useOffPeakMeter);
+  const effectiveClimateZone = simResult?.envelope?.climateZoneId || input.climateZone;
+
   const monthlyBills = simResult.monthly.map((m) => {
+    const generalElecKwh = m.generalElectricKwh ?? m.totalElectricKwh;
     const elec =
       input.tariffType === 'commercial'
-        ? calcCommercialElectricBill(m.totalElectricKwh, m.month)
-        : calcResidentialElectricBill(m.totalElectricKwh, m.month);
+        ? calcCommercialElectricBill(generalElecKwh, m.month)
+        : calcResidentialElectricBill(generalElecKwh, m.month);
 
-    const gasRaw = calcCityGasBill(m.totalGasThermalKwh, input.climateZone);
+    const offPeakBill = useOffPeakMeter
+      ? calcOffPeakElectricBill(m.offPeakElectricKwh || 0, m.month, m.daytimeTopupElectricKwh || 0)
+      : { totalWon: 0, billedKwh: 0 };
+
+    const gasRaw = calcCityGasBill(m.totalGasThermalKwh, effectiveClimateZone);
     const districtRaw = calcDistrictHeatingBill(m.totalDistrictThermalKwh, simResult.envelope.areaM2);
 
-    const electricWon = input.includeElectricInMgmt ? 0 : elec.totalWon;
+    const generalElectricWon = input.includeElectricInMgmt ? 0 : elec.totalWon;
+    const offPeakElectricWon = input.includeElectricInMgmt ? 0 : offPeakBill.totalWon;
+    const electricWon = generalElectricWon + offPeakElectricWon;
     const gasWon = input.includeGasInMgmt ? 0 : gasRaw.totalWon + districtRaw.totalWon;
     const waterWon = input.includeWaterInMgmt ? 0 : waterBillRaw;
 
@@ -192,14 +236,22 @@ export function calculateRealRentCosts(input, simResult) {
       label: m.label,
       outdoorTempC: m.outdoorTempC,
       electricKwh: m.totalElectricKwh,
+      generalElectricKwh: generalElecKwh,
+      offPeakElectricKwh: m.offPeakElectricKwh || 0,
+      daytimeTopupElectricKwh: m.daytimeTopupElectricKwh || 0,
+      standbyLossKwh: m.standbyLossKwh || 0,
+      tankSetTempC: m.tankSetTempC ?? null,
+      coolingRateCPerDay: m.coolingRateCPerDay || 0,
       electricTier: elec.tier,
-      electricTierLabel: elec.tierLabel,
+      electricTierLabel: useOffPeakMeter ? `${elec.tierLabel} · 심야(갑)` : elec.tierLabel,
       isProgressiveAlert: elec.isProgressiveAlert && !input.includeElectricInMgmt,
       gasMj: gasRaw.mj,
       gasM3: gasRaw.m3,
       rentWon: monthlyRent,
       fixedMgmtWon: fixedNonRentMonthly,
       depositOpportunityWon: depositOpportunityMonthly,
+      generalElectricWon,
+      offPeakElectricWon,
       electricWon,
       gasWon,
       waterWon,
@@ -214,6 +266,7 @@ export function calculateRealRentCosts(input, simResult) {
   const avgRealMonthlyWon = avg((b) => b.realMonthlyTotalWon);
   const avgUtilityWon = avg((b) => b.utilityWon);
   const avgElectricWon = avg((b) => b.electricWon);
+  const avgOffPeakElectricWon = avg((b) => b.offPeakElectricWon);
   const avgGasWon = avg((b) => b.gasWon);
   const avgWaterWon = avg((b) => b.waterWon);
   const extraOverRentWon = avgRealMonthlyWon - monthlyRent;
@@ -238,6 +291,7 @@ export function calculateRealRentCosts(input, simResult) {
       fixedNonRentMonthly,
       depositOpportunityMonthly,
       avgElectricWon,
+      avgOffPeakElectricWon,
       avgGasWon,
       avgWaterWon,
       avgUtilityWon,
@@ -246,6 +300,9 @@ export function calculateRealRentCosts(input, simResult) {
       extraOverRentPct,
       annualTotalWon: sum((b) => b.realMonthlyTotalWon),
       annualUtilityWon: sum((b) => b.utilityWon),
+      annualElectricWon: sum((b) => b.electricWon),
+      annualGasWon: sum((b) => b.gasWon),
+      annualWaterWon: sum((b) => b.waterWon),
       winterPeak,
       summerPeak,
       mildMonth,

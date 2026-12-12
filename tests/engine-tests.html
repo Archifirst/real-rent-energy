@@ -20,12 +20,14 @@
       SAMPLE_LISTINGS,
       calculateWaterAndHotWater,
       getAppliancePresetsForArea,
+      getDefaultWaterUsage,
       getRecommendedCoolingSystem,
     } from '../js/data/presets.js';
     import { inferWeatherStationFromAddress } from '../js/data/regions.js';
     import { EIGHT_DIRECTIONS, runBuildingEnergySimulation } from '../js/engine/physics.js';
     import {
       calcCityGasBill,
+      calcOffPeakElectricBill,
       calcResidentialElectricBill,
       calcWaterBill,
       calculateRealRentCosts,
@@ -198,13 +200,35 @@
         'Internet included in mgmt must exclude internetFee from fixedNonRentMonthly'
       );
 
-      // 확장된 온도 범위(난방 13°C vs 28°C, 냉방 17°C vs 31°C) 반영 확인
+      // 확장된 온도 범위(난방 13°C vs 28°C, 냉방 17°C vs 31°C) + 여름 고온 난방 오가동 방지 검증
       const simLowHeat = runBuildingEnergySimulation({ ...base, heatingTempC: 13 });
       const simHighHeat = runBuildingEnergySimulation({ ...base, heatingTempC: 28 });
       const simLowCool = runBuildingEnergySimulation({ ...base, coolingTempC: 17 });
       const simHighCool = runBuildingEnergySimulation({ ...base, coolingTempC: 31 });
       assert(simHighHeat.annual.heatingThermalKwh > simLowHeat.annual.heatingThermalKwh * 2, '28C heating must far exceed 13C heating');
+      assert(simHighHeat.monthly[7].heatingNeedKwh === 0, 'August must not trigger space heating even at 28C setpoint');
       assert(simLowCool.annual.coolingThermalKwh > simHighCool.annual.coolingThermalKwh * 1.5, '17C cooling must exceed 31C cooling');
+      assert(simLowCool.monthly[4].coolingNeedKwh > 0, 'May should allow cooling when coolingTempC is set to 17C');
+
+      // 냉온수 비율 조절 검증: 미선택(자동) + 0% / 30% / 85%
+      assert(simBase.water.isCustomHotRatio === false, 'Default water usage should use auto hot/cold ratio');
+      assert(simBase.water.hotWaterRatioPct + simBase.water.coldWaterRatioPct === 100, 'Hot + cold ratio must sum to 100%');
+      const simColdOnly = runBuildingEnergySimulation({
+        ...base,
+        waterUsage: { ...getDefaultWaterUsage(1, 'studio'), hotWaterRatioPct: 0 },
+      });
+      const simLowHot = runBuildingEnergySimulation({
+        ...base,
+        waterUsage: { ...getDefaultWaterUsage(1, 'studio'), hotWaterRatioPct: 30 },
+      });
+      const simHighHot = runBuildingEnergySimulation({
+        ...base,
+        waterUsage: { ...getDefaultWaterUsage(1, 'studio'), hotWaterRatioPct: 85 },
+      });
+      assert(simColdOnly.water.totalWaterTons === simHighHot.water.totalWaterTons, 'Hot/cold ratio change must keep total water tons equal');
+      assert(simColdOnly.water.hotWaterTons === 0 && simColdOnly.annual.dhwKwh === 0, '0% hot water ratio must give 0 DHW energy');
+      assert(simHighHot.annual.dhwKwh > simLowHot.annual.dhwKwh * 2.5, '85% hot water must exceed 30% DHW energy');
+      assert(calculateRealRentCosts(base, simHighHot).summary.annualGasWon > calculateRealRentCosts(base, simLowHot).summary.annualGasWon, 'Higher hot water ratio must raise annual gas bill');
     });
 
     // 11. 8방위 창호 일사 및 기상청(KMA) 16개 관측소 지역 기후 반영 검증
@@ -237,6 +261,45 @@
       assert(inferWeatherStationFromAddress('경기도 광주시 경안동').station === 'suwon', 'Gyeonggi Gwangju should map to Suwon');
       assert(inferWeatherStationFromAddress('광주광역시 북구 용봉동').station === 'gwangju', 'Gwangju metro should map to Gwangju');
       assert(resolveWeatherProfile('daegu', 'southern').stationCode === '143', 'Daegu KMA station code should be 143');
+    });
+
+    // 12. 축열식 전기보일러 심야시간(최대 10h), 계절별 축열온도, 물 식는 속도(방열손실), 한전 심야전력(갑) 요금 검증
+    test('Electric storage boiler: 10h off-peak cap, seasonal tank temp & cooling loss, KEPCO off-peak tariff', () => {
+      const base = {
+        ...SAMPLE_LISTINGS[0].data,
+        appliances: DEFAULT_APPLIANCES,
+        heatingSystem: 'electric_storage',
+        heatingHoursPerDay: 20, // 20h 입력해도 심야 최대 10h로 클램핑되어야 함
+      };
+      const simStd = runBuildingEnergySimulation({
+        ...base,
+        storageBoiler: { useOffPeakMeter: true, tempProfile: 'standard' },
+      });
+      const simEco = runBuildingEnergySimulation({
+        ...base,
+        storageBoiler: { useOffPeakMeter: true, tempProfile: 'eco' },
+      });
+      const simNoOffPeak = runBuildingEnergySimulation({
+        ...base,
+        storageBoiler: { useOffPeakMeter: false, tempProfile: 'standard' },
+      });
+
+      assert(simStd.storageBoiler.enabled === true, 'Storage boiler metadata must be enabled');
+      assert(simStd.storageBoiler.appliedHeatingHours === 10, 'Storage boiler heating hours must cap at 10h off-peak');
+      assert(simStd.storageBoiler.winterSetTempC === 85 && simStd.storageBoiler.summerSetTempC === 55, 'Standard seasonal tank temps should be 85C/55C');
+      assert(simStd.storageBoiler.winterCoolingRateCPerDay > simStd.storageBoiler.summerCoolingRateCPerDay * 1.6, 'Winter tank cooling rate must exceed summer cooling rate');
+      assert(simStd.annual.standbyLossKwh > simEco.annual.standbyLossKwh, 'Standard temp profile must have higher standby loss than eco profile');
+
+      const offPeakJan = calcOffPeakElectricBill(500, 1);
+      const offPeakJul = calcOffPeakElectricBill(500, 7);
+      const offPeakMin = calcOffPeakElectricBill(0, 7);
+      assert(offPeakJan.totalWon > offPeakJul.totalWon, 'Winter off-peak tariff (103.5) must exceed other seasons (82.1)');
+      assert(offPeakMin.billedKwh === 20 && offPeakMin.totalWon > 0, 'KEPCO off-peak minimum 20kWh billing must apply');
+
+      const costOffPeak = calculateRealRentCosts({ ...base, storageBoiler: { useOffPeakMeter: true, tempProfile: 'standard' } }, simStd);
+      const costNoOffPeak = calculateRealRentCosts({ ...base, storageBoiler: { useOffPeakMeter: false, tempProfile: 'standard' } }, simNoOffPeak);
+      assert(costOffPeak.summary.avgOffPeakElectricWon > 0, 'Off-peak meter should report separate off-peak electric won');
+      assert(costNoOffPeak.summary.annualElectricWon > costOffPeak.summary.annualElectricWon * 1.3, 'Residential progressive billing without off-peak meter must be much costlier');
     });
 
     const summary = `\nSUMMARY: ${passed} passed, ${failed} failed`;

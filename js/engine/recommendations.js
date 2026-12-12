@@ -19,9 +19,13 @@ export function generateRecommendations(input, simResult, costResult) {
   const shares = [...simResult.envelope.heatLossShares].sort((a, b) => b.sharePct - a.sharePct);
   const topLoss = shares[0];
 
-  // 1. 전기 저항 난방(축열식/전기판넬) + 주택용 누진제 치명 경고
+  // 1. 전기 저항 난방(전기판넬 또는 심야계량기 미설치 축열식 보일러) + 주택용 누진제 치명 경고
+  const isStorageWithOffPeak =
+    input.heatingSystem === 'electric_storage' && simResult?.storageBoiler?.useOffPeakMeter;
+
   if (
-    (input.heatingSystem === 'electric_panel' || input.heatingSystem === 'electric_storage') &&
+    (input.heatingSystem === 'electric_panel' ||
+      (input.heatingSystem === 'electric_storage' && !isStorageWithOffPeak)) &&
     input.tariffType === 'residential'
   ) {
     const gasSwitchSavings = simulateDeltaAnnualSavings(baseInputCopy(input), baseAnnualWon, {
@@ -33,7 +37,29 @@ export function generateRecommendations(input, simResult, costResult) {
       title: '전기 저항 난방 + 주택용 누진제 조합 (겨울 요금 폭탄 위험)',
       reason: `현재 전기난방이 주택용 누진제(400kWh 초과 시 307.3원/kWh)와 맞물려 겨울 피크월 공과금이 급등합니다. 도시가스 보일러 매물과 비교 시 연 약 ${Math.round(gasSwitchSavings / 10000).toLocaleString()}만 원 차이가 납니다.`,
       monthlySavingWon: Math.round(gasSwitchSavings / 12),
-      checklist: '계약 전 심야전력 계량기 별도 여부 또는 전기요금 상한(정액 포함) 특약 여부를 반드시 확인하세요.',
+      checklist: '계약 전 심야전력(갑) 계량기 별도 여부 또는 전기요금 상한(정액 포함) 특약 여부를 반드시 확인하세요.',
+    });
+  } else if (isStorageWithOffPeak) {
+    const sb = simResult.storageBoiler;
+    const ecoSavings =
+      sb.tempProfile !== 'eco'
+        ? simulateDeltaAnnualSavings(baseInputCopy(input), baseAnnualWon, {
+            storageBoiler: { ...(input.storageBoiler || {}), useOffPeakMeter: true, tempProfile: 'eco' },
+          })
+        : Math.round(sb.annualStandbyLossKwh * 0.2 * 110);
+    actions.push({
+      priority: sb.shortageMonths.length > 0 ? 'high' : 'medium',
+      badge: sb.shortageMonths.length > 0 ? '심야 축열 용량 주의' : '심야전기 축열 관리',
+      title:
+        sb.shortageMonths.length > 0
+          ? `겨울 심야 축열 용량 부족 가능 (${sb.shortageMonths.join(', ')})`
+          : `축열조 방열손실(연 ${sb.annualStandbyLossKwh.toLocaleString()}kWh) · 계절별 축열온도 최적화`,
+      reason:
+        sb.shortageMonths.length > 0
+          ? `심야 10시간 충전 상한을 초과해 주간 보조 가열이 발생할 수 있습니다. 축열조(${sb.tankVolumeL}L)는 겨울철 하루 약 ${sb.winterCoolingRateCPerDay}°C씩 식으므로 보일러실 단열과 환절기 축열온도 하향이 필수입니다.`
+          : `축열조(${sb.tankVolumeL}L)가 겨울철 하루 약 ${sb.winterCoolingRateCPerDay}°C, 여름철 약 ${sb.summerCoolingRateCPerDay}°C씩 자연 냉각되며 월평균 ${sb.avgMonthlyStandbyKwh}kWh의 대기 방열손실이 발생합니다. 계절별 축열온도를 절약 세팅(75/58~65/50°C)으로 조절하면 요금을 줄일 수 있습니다.`,
+      monthlySavingWon: Math.round(ecoSavings / 12),
+      checklist: '실제 세대에 한전 심야전력(갑) 전용 계량기가 분리되어 있는지, 보일러실 방풍·단열 상태가 양호한지 반드시 확인하세요.',
     });
   }
 
@@ -174,6 +200,8 @@ function baseInputCopy(input) {
     ...input,
     windowAreas: input.windowAreas ? { ...input.windowAreas } : undefined,
     blueprintUValues: input.blueprintUValues ? { ...input.blueprintUValues } : undefined,
+    waterUsage: input.waterUsage ? { ...input.waterUsage } : undefined,
+    storageBoiler: input.storageBoiler ? { ...input.storageBoiler } : undefined,
     appliances: Array.isArray(input.appliances) ? input.appliances.map((a) => ({ ...a })) : [],
   };
 }

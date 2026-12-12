@@ -217,11 +217,13 @@ export const HEATING_SYSTEMS = {
     id: 'electric_storage',
     label: '축열식 전기 보일러',
     fuel: 'electric',
-    efficiency: 0.96, // 저항열 COP ≈ 0.96
-    defaultPowerW: 3000,
-    auxElectricW: 0,
-    capacityWPerM2: 105,
-    notes: '심야전력이 아닌 일반 주택용 누진제 전기라면 겨울철 요금 폭탄 위험이 매우 높습니다!',
+    efficiency: 0.96, // 전기 히터 열변환 효율 ≈ 0.96~0.99 (탱크 방열손실은 별도 물리 모델로 산출)
+    defaultPowerW: 5000, // 심야 10시간 내 24시간 열량 축열을 위한 정격 히터 용량 (원룸~소형 5kW)
+    minPowerW: 4000,
+    auxElectricW: 30, // 주간 난방 순환펌프 소비전력
+    capacityWPerM2: 210, // 심야 10시간 축열 기준 약 200~220 W/m²
+    maxHeatingHours: 10, // 심야전력 공급시간 최대 10시간 (현장 23:00~09:00 / 한전표준 22:00~08:00)
+    notes: '심야시간(최대 10h, 23~09시/한전표준 22~08시)에 축열 후 주간 방열합니다. 계절별 축열온도와 탱크 식음(방열손실)이 자동 반영됩니다.',
   },
   electric_panel: {
     id: 'electric_panel',
@@ -496,6 +498,38 @@ export function getAppliancePresetsForArea(areaM2 = 24, spaceType = 'studio', fl
 }
 
 /**
+ * 축열식 전기 보일러 계절별 축열 설정온도 프리셋 (KS C 9805 및 현장 권장 기준)
+ * - 1~12월 배열 (°C): 한겨울 고온 축열 / 환절기 중온 / 여름 급탕전용 저온
+ */
+export const STORAGE_BOILER_TEMP_PROFILES = {
+  standard: {
+    id: 'standard',
+    label: '계절별 표준 평균 (겨울 85°C · 환절기 65~75°C · 여름 55°C)',
+    shortLabel: '표준 평균',
+    monthlySetTempC: [85, 85, 75, 65, 55, 55, 55, 55, 55, 65, 75, 85],
+  },
+  eco: {
+    id: 'eco',
+    label: '절약 세팅 (겨울 75°C · 환절기 58~65°C · 여름 50°C)',
+    shortLabel: '절약 세팅',
+    monthlySetTempC: [75, 75, 65, 58, 50, 50, 50, 50, 50, 58, 65, 75],
+  },
+  high: {
+    id: 'high',
+    label: '고온·여유 세팅 (겨울 90°C · 환절기 70~80°C · 여름 60°C)',
+    shortLabel: '고온 세팅',
+    monthlySetTempC: [90, 90, 80, 70, 60, 60, 60, 60, 60, 70, 80, 90],
+  },
+};
+
+export function getDefaultStorageBoilerConfig() {
+  return {
+    useOffPeakMeter: true, // 한전 심야전력(갑) 별도 계량기 기본 적용
+    tempProfile: 'standard', // 계절별 평균 세팅
+  };
+}
+
+/**
  * 거주 인원·공간 유형별 생활 물·급탕(온수) 사용 기본 프리셋
  * - 한국 상수도 표준 유량 기준: 샤워기 약 9.5 L/분, 주방수전 약 6.0 L/분, 세탁기 약 55 L/회
  */
@@ -509,6 +543,7 @@ export function getDefaultWaterUsage(occupants = 1, spaceType = 'studio') {
       dishwashMinutes: 6,
       laundryPerWeek: 0,
       extraHotWaterTons: 0,
+      hotWaterRatioPct: null, // null = 사용 항목별 표준 비율 자동 계산
     };
   }
   return {
@@ -518,15 +553,26 @@ export function getDefaultWaterUsage(occupants = 1, spaceType = 'studio') {
     dishwashMinutes: 8,
     laundryPerWeek: Math.min(14, Math.round(2 + n)),
     extraHotWaterTons: 0,
+    hotWaterRatioPct: null, // null = 사용 항목별 표준 비율 자동 계산
   };
 }
 
 /**
- * 생활 습관(샤워·설거지·세탁·추가 급탕)으로부터 월 총 수도량(톤)과 급탕(온수) 사용량(톤) 산출
+ * 생활 습관(샤워·설거지·세탁·추가 급탕) 및 냉온수 비율로부터 월 총 수도량(톤)과 급탕(온수) 사용량(톤) 산출
  */
 export function calculateWaterAndHotWater(waterUsage = null, occupants = 1, spaceType = 'studio') {
   const n = Math.max(1, Math.min(10, Number(occupants) || 1));
   const defaults = getDefaultWaterUsage(n, spaceType);
+  const rawHotRatio = waterUsage?.hotWaterRatioPct;
+  const hasCustomHotRatio =
+    rawHotRatio !== null &&
+    rawHotRatio !== undefined &&
+    rawHotRatio !== '' &&
+    Number.isFinite(Number(rawHotRatio));
+  const customHotRatioPct = hasCustomHotRatio
+    ? Math.max(0, Math.min(100, Math.round(Number(rawHotRatio))))
+    : null;
+
   const u = {
     showerPerDay: Math.max(0, Math.min(12, Number(waterUsage?.showerPerDay ?? defaults.showerPerDay) || 0)),
     showerMinutes: Math.max(0, Math.min(60, Number(waterUsage?.showerMinutes ?? defaults.showerMinutes) || 0)),
@@ -534,6 +580,7 @@ export function calculateWaterAndHotWater(waterUsage = null, occupants = 1, spac
     dishwashMinutes: Math.max(0, Math.min(45, Number(waterUsage?.dishwashMinutes ?? defaults.dishwashMinutes) || 0)),
     laundryPerWeek: Math.max(0, Math.min(21, Number(waterUsage?.laundryPerWeek ?? defaults.laundryPerWeek) || 0)),
     extraHotWaterTons: Math.max(0, Math.min(30, Number(waterUsage?.extraHotWaterTons ?? defaults.extraHotWaterTons) || 0)),
+    hotWaterRatioPct: customHotRatioPct,
   };
 
   // 월간 사용량 (톤 = 1,000 L, 월 30일 기준)
@@ -545,13 +592,25 @@ export function calculateWaterAndHotWater(waterUsage = null, occupants = 1, spac
   const extraHotWaterTons = u.extraHotWaterTons;
 
   const totalWaterTons = showerTons + dishwashTons + laundryTons + baseDomesticTons + extraHotWaterTons;
-  // 40°C 혼합 급탕(온수) 환산량: 샤워 100%, 설거지 65%, 세탁 20%, 기본세면 15%, 추가급탕 100%
-  const hotWaterTons =
+  // 기본(자동) 40°C 혼합 급탕(온수) 환산량: 샤워 100%, 설거지 65%, 세탁 20%, 기본세면 15%, 추가급탕 100%
+  const autoHotWaterTons =
     showerTons * 1.0 +
     dishwashTons * 0.65 +
     laundryTons * 0.2 +
     baseDomesticTons * 0.15 +
     extraHotWaterTons * 1.0;
+  const autoHotWaterRatioPct =
+    totalWaterTons > 0 ? Math.max(0, Math.min(100, Math.round((autoHotWaterTons / totalWaterTons) * 100))) : 0;
+
+  const hotWaterTons = hasCustomHotRatio
+    ? totalWaterTons * (customHotRatioPct / 100)
+    : autoHotWaterTons;
+  const effectiveHotRatioPct = hasCustomHotRatio ? customHotRatioPct : autoHotWaterRatioPct;
+  const coldWaterRatioPct = Math.max(0, 100 - effectiveHotRatioPct);
+
+  const roundedTotal = Number(totalWaterTons.toFixed(1));
+  const roundedHot = Number(Math.min(roundedTotal, hotWaterTons).toFixed(1));
+  const roundedCold = Number(Math.max(0, roundedTotal - roundedHot).toFixed(1));
 
   return {
     usage: u,
@@ -560,9 +619,13 @@ export function calculateWaterAndHotWater(waterUsage = null, occupants = 1, spac
     laundryTons: Number(laundryTons.toFixed(2)),
     baseDomesticTons: Number(baseDomesticTons.toFixed(2)),
     extraHotWaterTons: Number(extraHotWaterTons.toFixed(2)),
-    totalWaterTons: Number(totalWaterTons.toFixed(1)),
-    hotWaterTons: Number(hotWaterTons.toFixed(1)),
-    coldWaterTons: Number(Math.max(0, totalWaterTons - hotWaterTons).toFixed(1)),
+    totalWaterTons: roundedTotal,
+    hotWaterTons: roundedHot,
+    coldWaterTons: roundedCold,
+    hotWaterRatioPct: effectiveHotRatioPct,
+    coldWaterRatioPct,
+    autoHotWaterRatioPct,
+    isCustomHotRatio: hasCustomHotRatio,
   };
 }
 
