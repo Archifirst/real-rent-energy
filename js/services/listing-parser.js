@@ -1,6 +1,6 @@
 /**
  * 국내 부동산 플랫폼(네이버 부동산, 직방, 다방, 당근 부동산, 피터팬 등) URL 감지,
- * 서버 메타데이터 조회, 그리고 한국어 매물 텍스트 휴리스틱 파싱 모듈
+ * 서버 메타데이터 조회, 그리고 한국어 매물 텍스트(네이버 부동산 전용 포맷 포함) 휴리스틱 파싱 모듈
  */
 
 import { inferClimateZoneFromAddress } from '../data/regions.js';
@@ -23,9 +23,6 @@ export function detectListingPlatform(url = '') {
   return { id: 'other', name: '기타 부동산 링크' };
 }
 
-/**
- * 한국어 매물 설명 텍스트(또는 OG 메타 텍스트)에서 보증금·월세·관리비·면적·층수·향·준공년도·설비 자동 추출
- */
 export function parseKoreanListingText(rawText = '', sourceUrl = '') {
   const text = String(rawText || '').replace(/\s+/g, ' ').trim();
   const extracted = {};
@@ -39,8 +36,6 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     return { extracted, foundFields, platform };
   }
 
-  // 1. 월세 / 보증금 파싱
-  // 패턴 A: "보증금 1,000 / 월세 55", "보증금 2000/월세 70", "월세 1000/55", "1000 / 60"
   const rentSlash = text.match(
     /(?:월세|보증금)?\s*([0-9,]{2,6})\s*(?:만(?:원)?)?\s*\/\s*(?:월세\s*)?([0-9,]{2,4})\s*(?:만(?:원)?)?/
   );
@@ -68,27 +63,42 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     }
   }
 
-  // 2. 관리비 및 포함 항목
-  const mgmtMatch = text.match(/관리비\s*(?:약\s*)?([0-9]+(?:\.[0-9]+)?)\s*만/);
+  const mgmtMatch = text.match(/관리비\s*(?:약\s*|월\s*)?([0-9]+(?:\.[0-9]+)?)\s*만/);
   if (mgmtMatch) {
     extracted.managementFee = Math.round(Number(mgmtMatch[1]) * 10000);
     foundFields.push('관리비');
   } else {
-    const mgmtWon = text.match(/관리비\s*([0-9,]{5,7})\s*원/);
+    const mgmtWon = text.match(/관리비\s*(?:약\s*|월\s*)?([0-9,]{5,7})\s*원/);
     if (mgmtWon) {
       extracted.managementFee = Number(mgmtWon[1].replace(/,/g, ''));
       foundFields.push('관리비');
     }
   }
-  if (/수도\s*(?:요금\s*)?포함|관리비.*수도/.test(text)) extracted.includeWaterInMgmt = true;
-  if (/가스\s*(?:비\s*)?포함/.test(text)) extracted.includeGasInMgmt = true;
-  if (/전기\s*(?:세|요금|비)?\s*포함/.test(text)) extracted.includeElectricInMgmt = true;
-  if (/인터넷\s*포함/.test(text)) extracted.internetFee = 0;
+  if (/수도\s*(?:요금|료)?\s*포함|관리비[^.)\n]{0,25}수도/.test(text)) extracted.includeWaterInMgmt = true;
+  if (/가스\s*(?:비|료)?\s*포함|관리비[^.)\n]{0,25}가스/.test(text)) extracted.includeGasInMgmt = true;
+  if (/전기\s*(?:세|요금|비|료)?\s*포함|관리비[^.)\n]{0,25}전기/.test(text)) extracted.includeElectricInMgmt = true;
+  if (/인터넷\s*(?:포함|무료)|관리비[^.)\n]{0,25}인터넷/.test(text)) extracted.internetFee = 0;
 
-  // 3. 전용면적 (㎡ 또는 평)
-  const areaM2Match = text.match(/(?:전용\s*(?:면적)?\s*)?([0-9]+(?:\.[0-9]+)?)\s*(?:㎡|m2|m²|제곱미터)/i);
+  const naverSupplyExcl = text.match(
+    /(?:공급|계약)\s*\/\s*전용(?:면적)?\s*[0-9]+(?:\.[0-9]+)?\s*(?:㎡|m2|m²)?\s*\/\s*([0-9]+(?:\.[0-9]+)?)\s*(?:㎡|m2|m²)?/i
+  );
+  const exclExplicit = text.match(/전용(?:면적)?\s*[:：]?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:㎡|m2|m²|제곱미터)/i);
+  const areaM2Match = text.match(/([0-9]+(?:\.[0-9]+)?)\s*(?:㎡|m2|m²|제곱미터)/i);
   const pyeongMatch = text.match(/(?:전용\s*)?([0-9]+(?:\.[0-9]+)?)\s*평/);
-  if (areaM2Match) {
+
+  if (naverSupplyExcl) {
+    const val = Number(naverSupplyExcl[1]);
+    if (val >= 6 && val <= 400) {
+      extracted.areaM2 = Number(val.toFixed(1));
+      foundFields.push('전용면적');
+    }
+  } else if (exclExplicit) {
+    const val = Number(exclExplicit[1]);
+    if (val >= 6 && val <= 400) {
+      extracted.areaM2 = Number(val.toFixed(1));
+      foundFields.push('전용면적');
+    }
+  } else if (areaM2Match) {
     const val = Number(areaM2Match[1]);
     if (val >= 6 && val <= 400) {
       extracted.areaM2 = Number(val.toFixed(1));
@@ -102,19 +112,24 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     }
   }
 
-  // 4. 준공 / 사용승인년도
+  const naverApproval = text.match(/사용승인일?\s*[:：]?\s*(19[7-9][0-9]|20[0-2][0-9])/);
   const yearMatch = text.match(/(19[7-9][0-9]|20[0-2][0-9])\s*(?:년|\.\d{1,2})\s*(?:준공|사용승인|건축|신축|완공)?/);
-  if (yearMatch) {
+  if (naverApproval) {
+    extracted.permitYear = Number(naverApproval[1]);
+    foundFields.push('사용승인년도');
+  } else if (yearMatch) {
     extracted.permitYear = Number(yearMatch[1]);
     foundFields.push('준공년도');
   }
 
-  // 5. 층 위치 및 필로티/옥탑/최상층 판별
+  const naverFloor = text.match(/해당층\s*\/\s*총층\s*[:：]?\s*([B지하]*\s*\d+|저|중|고|옥탑|반지하)\s*층?\s*\/\s*(\d+)\s*층?/);
   const floorSlash = text.match(/([B지하]*\s*\d+|옥탑|반지하)\s*층?\s*\/\s*(\d+)\s*층?/);
+  const matchedFloor = naverFloor || floorSlash;
+
   if (/옥탑/.test(text)) {
     extracted.floorPosition = 'rooftop';
     foundFields.push('층 위치(옥탑)');
-  } else if (/반지하|지하\s*1?층|B1/i.test(text)) {
+  } else if (/반지하|지하\s*1?층|B1\b/i.test(text)) {
     extracted.floorPosition = 'semi_basement';
     foundFields.push('층 위치(반지하)');
   } else if (/필로티/.test(text)) {
@@ -122,18 +137,27 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     extracted.pilotiRatioPct = 60;
     extracted.pilotiRatioUserTouched = false;
     foundFields.push('층 위치(필로티)');
-  } else if (floorSlash) {
-    const cur = Number(String(floorSlash[1]).replace(/\D/g, ''));
-    const total = Number(floorSlash[2]);
-    if (cur === 1) {
-      extracted.floorPosition = 'first_floor';
-      foundFields.push('층 위치(1층)');
-    } else if (cur > 0 && total > 0 && cur === total) {
-      extracted.floorPosition = 'top_floor';
-      foundFields.push('층 위치(최상층)');
-    } else if (cur > 1 && total > cur) {
+  } else if (matchedFloor) {
+    const rawCur = String(matchedFloor[1]);
+    const total = Number(matchedFloor[2]);
+    if (/지하|B/i.test(rawCur)) {
+      extracted.floorPosition = 'semi_basement';
+      foundFields.push('층 위치(반지하)');
+    } else if (rawCur === '중' || rawCur === '저' || rawCur === '고') {
       extracted.floorPosition = 'middle_floor';
-      foundFields.push('층 위치(중간층)');
+      foundFields.push(`층 위치(${rawCur}층)`);
+    } else {
+      const cur = Number(rawCur.replace(/\D/g, ''));
+      if (cur === 1) {
+        extracted.floorPosition = 'first_floor';
+        foundFields.push('층 위치(1층)');
+      } else if (cur > 0 && total > 0 && cur === total) {
+        extracted.floorPosition = 'top_floor';
+        foundFields.push('층 위치(최상층)');
+      } else if (cur > 1 && total > cur) {
+        extracted.floorPosition = 'middle_floor';
+        foundFields.push('층 위치(중간층)');
+      }
     }
   } else if (/최상층|탑층/.test(text)) {
     extracted.floorPosition = 'top_floor';
@@ -143,7 +167,6 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     foundFields.push('층 위치(1층)');
   }
 
-  // 6. 향 (Orientation)
   const orientMap = [
     ['남동향', 'SE'], ['남서향', 'SW'], ['북동향', 'NE'], ['북서향', 'NW'],
     ['남향', 'S'], ['동향', 'E'], ['서향', 'W'], ['북향', 'N'],
@@ -156,8 +179,9 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     }
   }
 
-  // 7. 주소 및 기후권역 추출
-  const addrMatch = text.match(/((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[가-힣]*(?:\s+[가-힣0-9]+(?:시|군|구))(?:\s+[가-힣0-9]+(?:동|읍|면|가|로|길))?)/);
+  const addrMatch = text.match(
+    /((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[가-힣]*(?:\s+[가-힣0-9]+(?:시|군|구))(?:\s+[가-힣0-9]+(?:동|읍|면|가|로|길))(?:\s+\d+(?:-\d+)?)?)/
+  );
   if (addrMatch) {
     extracted.address = addrMatch[1].trim();
     foundFields.push('주소');
@@ -168,7 +192,6 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     if (zone) extracted.climateZone = zone;
   }
 
-  // 8. 공간 유형
   if (/상가|사무실|오피스\b|근린생활/.test(text)) {
     extracted.spaceType = 'commercial';
     extracted.tariffType = 'commercial';
@@ -187,7 +210,6 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     foundFields.push('공간유형(원룸)');
   }
 
-  // 9. 냉난방 설비
   if (/지역난방|열병합/.test(text)) {
     extracted.heatingSystem = 'district_heating';
     foundFields.push('난방(지역난방)');
@@ -212,10 +234,6 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
   return { extracted, foundFields, platform };
 }
 
-/**
- * 서버 프록시(/api/parse-listing)를 통한 매물 URL 메타데이터 페치 시도
- * - 정적 GitHub Pages 호스팅이거나 SPA 봇차단이 걸린 경우 친절한 대안 안내와 함께 안전 폴백
- */
 export async function fetchListingUrlMetadata(url) {
   const platform = detectListingPlatform(url);
   if (!url || !/^https?:\/\//i.test(url.trim())) {
@@ -260,7 +278,7 @@ export async function fetchListingUrlMetadata(url) {
       reason:
         payload.ok && parsed.foundFields.length > 0
           ? `${platform?.name || '매물 링크'}에서 ${parsed.foundFields.length}개 항목을 자동 추출했습니다.`
-          : `${platform?.name || '해당 사이트'}는 SPA/봇 차단 정책으로 전체 매물 상세정보를 서버에서 직접 읽을 수 없습니다. 아래 '매물 설명 텍스트 붙여넣기'를 사용하시면 1초 만에 정밀 추출됩니다.`,
+          : `${platform?.name || '해당 사이트'}는 보안·봇 차단 정책으로 링크 직접 조회가 제한됩니다. 아래 '매물 스크린샷 붙여넣기(Ctrl+V)' 또는 '텍스트 붙여넣기'를 사용하시면 2초 만에 자동 입력됩니다.`,
     };
   } catch (err) {
     clearTimeout(timer);
@@ -269,7 +287,7 @@ export async function fetchListingUrlMetadata(url) {
       platform,
       extracted: { sourcePlatform: platform?.name || '직접 입력' },
       foundFields: [],
-      reason: `서버 링크 조회를 사용할 수 없는 환경(정적 웹 호스팅 또는 사이트 차단: ${err.name === 'AbortError' ? '시간 초과' : '프록시 미연결'})입니다. 매물 페이지의 텍스트를 복사해 아래 칸에 붙여넣거나 샘플 매물을 불러와 보세요.`,
+      reason: `링크 조회가 제한되었습니다(${err.name === 'AbortError' ? '시간 초과' : '보안 차단/프록시 미연결'}). 매물 화면을 캡처해 아래 칸에 붙여넣기(Ctrl+V)하거나 텍스트를 복사해 넣어보세요.`,
     };
   }
 }

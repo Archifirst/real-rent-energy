@@ -1,5 +1,6 @@
 /**
  * Vercel Serverless Function: Google Gemini 2.5 Flash 보안 프록시
+ * - 텍스트·멀티모달(매물 캡처/건축 도면) 및 선택적 Google Search Grounding 지원
  */
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -13,7 +14,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const { prompt, inlineData } = req.body || {};
+  const { prompt, inlineData, useGoogleSearch = false } = req.body || {};
   if (!prompt) {
     return res.status(400).json({ ok: false, message: 'prompt가 필요합니다.' });
   }
@@ -23,20 +24,29 @@ export default async function handler(req, res) {
     parts.push({ inline_data: { mime_type: inlineData.mimeType, data: inlineData.data } });
   }
 
+  const payload = {
+    contents: [{ parts }],
+    generationConfig: { temperature: 0.2 },
+  };
+  if (useGoogleSearch) {
+    payload.tools = [{ google_search: {} }];
+  }
+
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2 } }),
-      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(26000),
     });
     if (!resp.ok) {
       const errText = await resp.text();
       return res.status(502).json({ ok: false, message: `Gemini API 오류 (${resp.status}): ${errText.slice(0, 160)}` });
     }
     const data = await resp.json();
-    const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('\n') || '';
+    const text =
+      data?.candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
     return res.status(200).json({ ok: true, text });
   } catch (err) {
     return res.status(502).json({ ok: false, message: `Gemini 호출 실패: ${err.message}` });
