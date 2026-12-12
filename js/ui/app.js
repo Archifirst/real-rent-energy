@@ -486,10 +486,12 @@ function updateFormHelperUI() {
   if ($('coolingAutoTag')) {
     if (state.coolingSystemCustomized) {
       $('coolingAutoTag').textContent = '직접 선택';
-      $('coolingAutoTag').className = 'auto-tag';
+      $('coolingAutoTag').className = 'auto-tag auto-tag-fixed';
+      $('coolingAutoTag').title = '직접 선택한 냉방 설비';
     } else {
-      $('coolingAutoTag').textContent = `자동 · ${state.coolingAutoReason || space.label}`;
-      $('coolingAutoTag').className = 'auto-tag verified';
+      $('coolingAutoTag').textContent = '자동 선택';
+      $('coolingAutoTag').className = 'auto-tag auto-tag-fixed verified';
+      $('coolingAutoTag').title = state.coolingAutoReason || space.label;
     }
   }
   const estHeatW = Math.max(heatSys.minPowerW || 0, Math.round(areaM2 * heatSys.capacityWPerM2));
@@ -517,7 +519,9 @@ function updateFormHelperUI() {
   }
   if ($('waterPresetBadge')) {
     $('waterPresetBadge').textContent = state.waterUsageCustomized ? '사용자 수정됨' : `${state.occupants ?? 1}인 기본 세팅`;
-    $('waterPresetBadge').className = state.waterUsageCustomized ? 'auto-tag' : 'auto-tag verified';
+    $('waterPresetBadge').className = state.waterUsageCustomized
+      ? 'auto-tag auto-tag-fixed-md'
+      : 'auto-tag auto-tag-fixed-md verified';
   }
   if ($('waterPresetDesc')) {
     $('waterPresetDesc').textContent = state.waterUsageCustomized
@@ -529,7 +533,9 @@ function updateFormHelperUI() {
   }
   if ($('waterRatioModeTag')) {
     $('waterRatioModeTag').textContent = waterInfo.isCustomHotRatio ? '직접 조절' : '기본 자동';
-    $('waterRatioModeTag').className = waterInfo.isCustomHotRatio ? 'auto-tag' : 'auto-tag verified';
+    $('waterRatioModeTag').className = waterInfo.isCustomHotRatio
+      ? 'auto-tag auto-tag-fixed'
+      : 'auto-tag auto-tag-fixed verified';
   }
   if ($('waterRatioVal')) {
     $('waterRatioVal').textContent = `온수 ${waterInfo.hotWaterRatioPct}% (${waterInfo.hotWaterTons.toFixed(1)}톤) · 냉수 ${waterInfo.coldWaterRatioPct}% (${waterInfo.coldWaterTons.toFixed(1)}톤)`;
@@ -591,7 +597,9 @@ function updateFormHelperUI() {
 
   if ($('appliancePresetBadge')) {
     $('appliancePresetBadge').textContent = state.appliancesCustomized ? '사용자 수정됨' : '평수 자동 세팅';
-    $('appliancePresetBadge').className = state.appliancesCustomized ? 'auto-tag' : 'auto-tag verified';
+    $('appliancePresetBadge').className = state.appliancesCustomized
+      ? 'auto-tag auto-tag-fixed-md'
+      : 'auto-tag auto-tag-fixed-md verified';
   }
   if ($('appliancePresetDesc')) {
     $('appliancePresetDesc').textContent = state.appliancesCustomized
