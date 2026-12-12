@@ -34,110 +34,117 @@ export function renderBuildingSectionSvg(floorPosition, pilotiRatioPct = 100) {
   const isSemi = floorPosition === 'semi_basement';
 
   // 필로티 1층 왼쪽 구간(주차장 외기 노출) 폭 계산
-  const bldgX = 48;
+  const bldgX = 68;
   const bldgW = 144;
+  const centerX = bldgX + bldgW / 2;
   const pilotiOpenW = isPiloti ? Math.round((bldgW * ratio) / 100) : 0;
   const pilotiClosedW = bldgW - pilotiOpenW;
 
   const badgeText = {
     rooftop: '옥탑층: 지붕 + 4면 외기 직접 노출',
     top_floor: '최상층: 상부 지붕 외기·복사열 노출',
-    middle_floor: '중간층: 상·하부 난방세대 완충 (최적)',
+    middle_floor: '중간층: 상·하부 난방세대 완충',
     piloti_second: `필로티 2층: 바닥 ${ratio}% 외기 노출`,
     first_floor: '1층: 하부 지면·주차장 냉기 전달',
     semi_basement: '반지하: 지중 외벽·채광 저하·결로 주의',
   }[floorPosition] || '';
 
   return `
-  <svg viewBox="0 0 240 176" class="section-svg" role="img" aria-label="${badgeText}">
+  <svg viewBox="0 0 280 190" class="section-svg" role="img" aria-label="${badgeText}">
     <!-- 하늘 & 지면 -->
-    <rect x="0" y="0" width="240" height="132" fill="#F6FAF8" rx="10" />
-    <rect x="0" y="132" width="240" height="44" fill="#DCE6E2" rx="0" />
-    <line x1="12" y1="132" x2="228" y2="132" stroke="#89A2A7" stroke-width="1.5" />
+    <rect x="0" y="0" width="280" height="144" fill="#F6FAF8" rx="10" />
+    <rect x="0" y="144" width="280" height="46" fill="#DCE6E2" rx="0" />
+    <line x1="12" y1="144" x2="268" y2="144" stroke="#89A2A7" stroke-width="1.5" />
+
+    <!-- 열손실 강조 라벨 (잘림 없이 상단·좌측 여유 공간에 배치) -->
+    ${
+      isRoof
+        ? `<text x="${centerX}" y="16" text-anchor="middle" font-size="9.5" font-weight="700" fill="#C94E3B">↑ 지붕·외벽 열손실</text>`
+        : ''
+    }
+    ${
+      isTop
+        ? `<text x="246" y="42" text-anchor="middle" font-size="9" font-weight="700" fill="#C94E3B">↑ 지붕</text>
+           <text x="246" y="54" text-anchor="middle" font-size="9" font-weight="700" fill="#C94E3B">열손실</text>`
+        : ''
+    }
+    ${
+      isPiloti && ratio > 0
+        ? `<text x="34" y="135" text-anchor="middle" font-size="9" font-weight="700" fill="#C94E3B">냉기↑</text>`
+        : ''
+    }
 
     <!-- 옥탑방 -->
-    <rect x="92" y="14" width="60" height="22" rx="2"
+    <rect x="110" y="24" width="60" height="24" rx="2"
       fill="${isRoof ? activeFill : neutralFill}"
       stroke="${isRoof ? activeStroke : neutralStroke}" stroke-width="1.5" />
-    <text x="122" y="29" text-anchor="middle" font-size="9" font-weight="600"
-      fill="${isRoof ? '#FFFFFF' : '#64748B'}">옥탑</text>
+    <text x="${centerX}" y="39" text-anchor="middle" font-size="9.5" font-weight="600"
+      fill="${isRoof ? '#FFFFFF' : '#64748B'}">옥탑층</text>
 
     <!-- 4층 (최상층) -->
-    <rect x="${bldgX}" y="36" width="${bldgW}" height="24"
+    <rect x="${bldgX}" y="48" width="${bldgW}" height="24"
       fill="${isTop ? activeFill : neutralFill}"
       stroke="${isTop ? activeStroke : neutralStroke}" stroke-width="1.5" />
-    <text x="120" y="51" text-anchor="middle" font-size="9.5" font-weight="600"
-      fill="${isTop ? '#FFFFFF' : '#64748B'}">최상층 (지붕 직하)</text>
+    <text x="${centerX}" y="63" text-anchor="middle" font-size="9.5" font-weight="600"
+      fill="${isTop ? '#FFFFFF' : '#64748B'}">최상층</text>
 
     <!-- 3층 (중간층) -->
-    <rect x="${bldgX}" y="60" width="${bldgW}" height="24"
+    <rect x="${bldgX}" y="72" width="${bldgW}" height="24"
       fill="${isMid ? activeFill : neutralFill}"
       stroke="${isMid ? activeStroke : neutralStroke}" stroke-width="1.5" />
-    <text x="120" y="75" text-anchor="middle" font-size="9.5" font-weight="600"
+    <text x="${centerX}" y="87" text-anchor="middle" font-size="9.5" font-weight="600"
       fill="${isMid ? '#FFFFFF' : '#64748B'}">중간층</text>
 
     <!-- 2층 (필로티 위 2층) -->
-    <rect x="${bldgX}" y="84" width="${bldgW}" height="24"
+    <rect x="${bldgX}" y="96" width="${bldgW}" height="24"
       fill="${isPiloti ? activeFill : neutralFill}"
       stroke="${isPiloti ? activeStroke : neutralStroke}" stroke-width="1.5" />
-    <text x="120" y="99" text-anchor="middle" font-size="9.5" font-weight="600"
-      fill="${isPiloti ? '#FFFFFF' : '#64748B'}">2층${isPiloti ? ` (필로티 ${ratio}%)` : ''}</text>
+    <text x="${centerX}" y="111" text-anchor="middle" font-size="9.5" font-weight="600"
+      fill="${isPiloti ? '#FFFFFF' : '#64748B'}">${isPiloti ? `필로티 위 2층 · ${ratio}%` : '2층'}</text>
 
     <!-- 1층 (필로티 모드 시 왼쪽은 개방 주차장, 오른쪽은 난방세대/로비) -->
     ${
       isPiloti
         ? `
-          <rect x="${bldgX}" y="108" width="${pilotiOpenW}" height="24"
+          <rect x="${bldgX}" y="120" width="${pilotiOpenW}" height="24"
             fill="#FDF1EE" stroke="#E8A295" stroke-dasharray="3 2" stroke-width="1.2" />
           ${
             pilotiOpenW >= 18
-              ? `<line x1="${bldgX + 8}" y1="108" x2="${bldgX + 8}" y2="132" stroke="#567C83" stroke-width="3" />`
+              ? `<line x1="${bldgX + 8}" y1="120" x2="${bldgX + 8}" y2="144" stroke="#567C83" stroke-width="3" />`
               : ''
           }
           ${
             pilotiOpenW >= 54
-              ? `<line x1="${bldgX + pilotiOpenW - 8}" y1="108" x2="${bldgX + pilotiOpenW - 8}" y2="132" stroke="#567C83" stroke-width="3" />
-                 <text x="${bldgX + pilotiOpenW / 2}" y="123" text-anchor="middle" font-size="8.5" font-weight="700" fill="#C94E3B">외기(주차장)</text>`
+              ? `<line x1="${bldgX + pilotiOpenW - 8}" y1="120" x2="${bldgX + pilotiOpenW - 8}" y2="144" stroke="#567C83" stroke-width="3" />
+                 <text x="${bldgX + pilotiOpenW / 2}" y="135" text-anchor="middle" font-size="8.5" font-weight="700" fill="#C94E3B">외기 주차장</text>`
               : ''
           }
           ${
             pilotiClosedW > 0
-              ? `<rect x="${bldgX + pilotiOpenW}" y="108" width="${pilotiClosedW}" height="24"
+              ? `<rect x="${bldgX + pilotiOpenW}" y="120" width="${pilotiClosedW}" height="24"
                   fill="#E4ECE9" stroke="#C5D5D0" stroke-width="1.2" />
-                 ${pilotiClosedW >= 36 ? `<text x="${bldgX + pilotiOpenW + pilotiClosedW / 2}" y="123" text-anchor="middle" font-size="8" fill="#3C595F">하부세대</text>` : ''}`
+                 ${pilotiClosedW >= 36 ? `<text x="${bldgX + pilotiOpenW + pilotiClosedW / 2}" y="135" text-anchor="middle" font-size="8" fill="#3C595F">하부세대</text>` : ''}`
               : ''
           }
         `
         : `
-          <rect x="${bldgX}" y="108" width="${bldgW}" height="24"
+          <rect x="${bldgX}" y="120" width="${bldgW}" height="24"
             fill="${isFirst ? activeFill : neutralFill}"
             stroke="${isFirst ? activeStroke : neutralStroke}" stroke-width="1.5" />
-          <text x="120" y="123" text-anchor="middle" font-size="9.5" font-weight="600"
-            fill="${isFirst ? '#FFFFFF' : '#64748B'}">1층 (지면 접면)</text>
+          <text x="${centerX}" y="135" text-anchor="middle" font-size="9.5" font-weight="600"
+            fill="${isFirst ? '#FFFFFF' : '#64748B'}">1층</text>
         `
     }
 
     <!-- 반지하층 -->
-    <rect x="${bldgX}" y="132" width="${bldgW}" height="22"
+    <rect x="${bldgX}" y="144" width="${bldgW}" height="22"
       fill="${isSemi ? activeFill : '#CBD5E1'}"
       stroke="${isSemi ? activeStroke : '#94A3B8'}" stroke-width="1.5" />
-    <text x="120" y="146" text-anchor="middle" font-size="9" font-weight="600"
+    <text x="${centerX}" y="158" text-anchor="middle" font-size="9" font-weight="600"
       fill="${isSemi ? '#FFFFFF' : '#475569'}">반지하 / 지하층</text>
 
-    <!-- 열손실 강조 화살표 -->
-    ${
-      isTop || isRoof
-        ? `<text x="198" y="34" font-size="9" font-weight="700" fill="#C94E3B">↑ 지붕 열손실</text>`
-        : ''
-    }
-    ${
-      isPiloti && ratio > 0
-        ? `<text x="12" y="122" font-size="8.5" font-weight="700" fill="#C94E3B">냉기↑</text>`
-        : ''
-    }
-
     <!-- 하단 요약 캡션 -->
-    <text x="120" y="169" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1B3034">${badgeText}</text>
+    <text x="${centerX}" y="182" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1B3034">${badgeText}</text>
   </svg>`;
 }
 

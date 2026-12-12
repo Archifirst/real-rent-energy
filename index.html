@@ -228,7 +228,7 @@
           <div class="field">
             <label for="monthlyRent">월세</label>
             <div class="input-unit-wrap">
-              <input type="number" id="monthlyRent" class="input tabular" min="0" step="10000" />
+              <input type="text" inputmode="numeric" autocomplete="off" id="monthlyRent" class="input tabular" placeholder="0" />
               <span class="input-unit">원</span>
             </div>
           </div>
@@ -236,7 +236,7 @@
           <div class="field">
             <label for="deposit">보증금</label>
             <div class="input-unit-wrap">
-              <input type="number" id="deposit" class="input tabular" min="0" step="1000000" />
+              <input type="text" inputmode="numeric" autocomplete="off" id="deposit" class="input tabular" placeholder="0" />
               <span class="input-unit">원</span>
             </div>
           </div>
@@ -244,7 +244,7 @@
           <div class="field">
             <label for="managementFee">고정 관리비</label>
             <div class="input-unit-wrap">
-              <input type="number" id="managementFee" class="input tabular" min="0" step="5000" />
+              <input type="text" inputmode="numeric" autocomplete="off" id="managementFee" class="input tabular" placeholder="0" />
               <span class="input-unit">원</span>
             </div>
           </div>
@@ -252,7 +252,7 @@
           <div class="field">
             <label for="internetFee">인터넷·기타 고정비</label>
             <div class="input-unit-wrap">
-              <input type="number" id="internetFee" class="input tabular" min="0" step="1000" />
+              <input type="text" inputmode="numeric" autocomplete="off" id="internetFee" class="input tabular" placeholder="0" />
               <span class="input-unit">원</span>
             </div>
           </div>
@@ -322,28 +322,25 @@
     <!-- ==================== STEP 3: 층 위치(필로티)·방위·창호 ==================== -->
     <section class="step-view" id="step-3" aria-labelledby="step3Heading" hidden>
       <div class="step-card">
-        <div class="step-head step-head-row">
-          <div>
-            <span class="step-kicker">STEP 3 / 4</span>
-            <h2 class="step-heading" id="step3Heading">어느 층, 어떤 창호인가요?</h2>
-            <p class="step-lead">필로티·반지하·최상층 여부가 겨울 난방비를 크게 좌우합니다.</p>
-          </div>
-          <button type="button" class="btn btn-sm btn-soft" id="btnOpenSectionGuide">단면도 팝업</button>
+        <div class="step-head">
+          <span class="step-kicker">STEP 3 / 4</span>
+          <h2 class="step-heading" id="step3Heading">어느 층, 어떤 창호인가요?</h2>
+          <p class="step-lead">필로티·반지하·최상층 여부가 겨울 난방비를 크게 좌우합니다.</p>
         </div>
 
         <div class="form-grid">
           <div class="field">
             <label for="floorPosition">
               층 위치
-              <button type="button" class="help-pill-btn" id="btnOpenSectionInline">? 단면도</button>
+              <button type="button" class="help-pill-btn" id="btnOpenSectionInline">층 설명</button>
             </label>
             <select id="floorPosition">
               <option value="semi_basement">반지하 / 지하층</option>
-              <option value="first_floor">1층 (지면·지하주차장 위)</option>
-              <option value="piloti_second">필로티 위 2층 (걸침 비율 설정)</option>
-              <option value="middle_floor">중간층 (위·아래 세대 있음)</option>
-              <option value="top_floor">최상층 (바로 위 지붕)</option>
-              <option value="rooftop">옥탑층 (지붕·4면 노출)</option>
+              <option value="first_floor">1층</option>
+              <option value="piloti_second">필로티 위 2층</option>
+              <option value="middle_floor">중간층</option>
+              <option value="top_floor">최상층</option>
+              <option value="rooftop">옥탑층</option>
             </select>
           </div>
 
@@ -427,7 +424,7 @@
       <div class="step-card">
         <div class="step-head">
           <span class="step-kicker">STEP 4 / 4</span>
-          <h2 class="step-heading" id="step4Heading">냉난방 설비와 생활 패턴</h2>
+          <h2 class="step-heading" id="step4Heading">어떤 냉난방 설비와 생활 패턴인가요?</h2>
           <p class="step-lead">설비 스펙을 모르시면 기본값 그대로 두세요. 평수에 맞게 자동 추정됩니다.</p>
         </div>
 
@@ -712,11 +709,11 @@
     </div>
   </div>
 
-  <!-- 층 단면도 팝업 모달 -->
+  <!-- 층 설명 단면도 팝업 모달 -->
   <div class="modal-backdrop" id="sectionModal" role="dialog" aria-modal="true" aria-labelledby="sectionModalTitle">
     <div class="modal-dialog modal-dialog-sm">
       <div class="modal-head">
-        <h2 id="sectionModalTitle">층 경계조건 단면도</h2>
+        <h2 id="sectionModalTitle">층 위치 설명</h2>
         <button type="button" class="btn btn-sm" data-close-modal="sectionModal">닫기</button>
       </div>
       <div class="section-svg-box section-popup-box" id="buildingSectionContainer"></div>

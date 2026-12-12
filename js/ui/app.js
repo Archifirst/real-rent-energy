@@ -82,6 +82,43 @@ let savedHistory = loadHistory();
 
 const $ = (id) => document.getElementById(id);
 
+function formatCommaNumber(val) {
+  if (val === '' || val === null || val === undefined) return '';
+  const num = Number(String(val).replace(/[^\d]/g, ''));
+  if (!Number.isFinite(num)) return '';
+  return num.toLocaleString('ko-KR');
+}
+
+function parseCommaNumber(raw) {
+  const digits = String(raw ?? '').replace(/[^\d]/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function formatCurrencyInputInPlace(el) {
+  const raw = el.value;
+  const selStart = el.selectionStart ?? raw.length;
+  const digitsBeforeCursor = raw.slice(0, selStart).replace(/[^\d]/g, '').length;
+  const digitsOnly = raw.replace(/[^\d]/g, '');
+  const numeric = digitsOnly ? Number(digitsOnly) : 0;
+  const formatted = digitsOnly ? numeric.toLocaleString('ko-KR') : '';
+
+  if (el.value !== formatted) {
+    el.value = formatted;
+    let newPos = 0;
+    let seenDigits = 0;
+    while (newPos < formatted.length && seenDigits < digitsBeforeCursor) {
+      if (/\d/.test(formatted[newPos])) seenDigits++;
+      newPos++;
+    }
+    try {
+      el.setSelectionRange(newPos, newPos);
+    } catch {
+      // ignore if input doesn't support selectionRange
+    }
+  }
+  return numeric;
+}
+
 function loadHistory() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.historyList);
@@ -171,10 +208,10 @@ function syncFormFromState() {
   $('address').value = state.address || '';
   $('step1AddressInput').value = state.address || '';
   $('climateZone').value = state.climateZone || 'central2';
-  $('monthlyRent').value = state.monthlyRent ?? 0;
-  $('deposit').value = state.deposit ?? 0;
-  $('managementFee').value = state.managementFee ?? 0;
-  $('internetFee').value = state.internetFee ?? 0;
+  $('monthlyRent').value = formatCommaNumber(state.monthlyRent ?? 0);
+  $('deposit').value = formatCommaNumber(state.deposit ?? 0);
+  $('managementFee').value = formatCommaNumber(state.managementFee ?? 0);
+  $('internetFee').value = formatCommaNumber(state.internetFee ?? 0);
   $('includeWaterInMgmt').checked = Boolean(state.includeWaterInMgmt);
   $('includeGasInMgmt').checked = Boolean(state.includeGasInMgmt);
   $('includeElectricInMgmt').checked = Boolean(state.includeElectricInMgmt);
@@ -487,7 +524,7 @@ function renderMonthDetailStrip(b) {
     : `<span style="color:#276e4b;">[${b.electricTierLabel}]</span>`;
   $('monthDetailStrip').innerHTML = `
     <span><strong>${b.label}</strong> (${b.outdoorTempC}°C) · 실질 <strong>${formatWon(b.realMonthlyTotalWon)}</strong></span>
-    <span>전기 ${b.electricKwh}kWh ${alertHtml} · 가스 ${formatWon(b.gasWon)} · 수도 ${formatWon(b.waterWon)}</span>
+    <span>전기 ${formatWon(b.electricWon)} ${alertHtml} · 가스 ${formatWon(b.gasWon)} · 수도 ${formatWon(b.waterWon)}</span>
   `;
 }
 
@@ -1021,10 +1058,10 @@ function bindEvents() {
     ['propertyName', 'string'],
     ['address', 'address'],
     ['climateZone', 'string'],
-    ['monthlyRent', 'number'],
-    ['deposit', 'number'],
-    ['managementFee', 'number'],
-    ['internetFee', 'number'],
+    ['monthlyRent', 'currency'],
+    ['deposit', 'currency'],
+    ['managementFee', 'currency'],
+    ['internetFee', 'currency'],
     ['spaceType', 'spaceType'],
     ['tariffType', 'string'],
     ['areaM2', 'areaM2'],
@@ -1054,7 +1091,9 @@ function bindEvents() {
     if (!el) continue;
     const evt = el.tagName === 'SELECT' ? 'change' : 'input';
     el.addEventListener(evt, () => {
-      if (type === 'number') {
+      if (type === 'currency') {
+        state[id] = formatCurrencyInputInPlace(el);
+      } else if (type === 'number') {
         state[id] = Number(el.value) || 0;
       } else if (type === 'nullableNumber') {
         state[id] = el.value === '' ? null : Number(el.value);
@@ -1345,8 +1384,8 @@ function bindEvents() {
     );
   });
 
-  $('btnOpenSectionGuide').addEventListener('click', () => openModal('sectionModal'));
-  $('btnOpenSectionInline').addEventListener('click', () => openModal('sectionModal'));
+  $('btnOpenSectionGuide')?.addEventListener('click', () => openModal('sectionModal'));
+  $('btnOpenSectionInline')?.addEventListener('click', () => openModal('sectionModal'));
 
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));

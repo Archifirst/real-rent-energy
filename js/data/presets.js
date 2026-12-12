@@ -106,7 +106,7 @@ export const FLOOR_POSITIONS = {
   },
   first_floor: {
     id: 'first_floor',
-    label: '1층 (지면·지하주차장 위)',
+    label: '1층',
     shortLabel: '1층',
     roofExposure: 0.0,
     floorExposure: 0.60, // 지면/비난방 지하주차장
@@ -120,7 +120,7 @@ export const FLOOR_POSITIONS = {
   },
   piloti_second: {
     id: 'piloti_second',
-    label: '필로티 위 2층 (부분 걸침 설정 가능)',
+    label: '필로티 위 2층',
     shortLabel: '필로티 2층',
     roofExposure: 0.0,
     floorExposure: 1.05, // 필로티 외기 직접 노출 구간에 적용되는 계수 (비율로 가중)
@@ -134,7 +134,7 @@ export const FLOOR_POSITIONS = {
   },
   middle_floor: {
     id: 'middle_floor',
-    label: '중간층 (상·하부 모두 세대 있음)',
+    label: '중간층',
     shortLabel: '중간층',
     roofExposure: 0.0,
     floorExposure: 0.0,
@@ -148,7 +148,7 @@ export const FLOOR_POSITIONS = {
   },
   top_floor: {
     id: 'top_floor',
-    label: '최상층 (바로 위 지붕/옥상)',
+    label: '최상층',
     shortLabel: '최상층',
     roofExposure: 1.0,
     floorExposure: 0.0,
@@ -163,7 +163,7 @@ export const FLOOR_POSITIONS = {
   },
   rooftop: {
     id: 'rooftop',
-    label: '옥탑층 (지붕 + 4면 외기 노출)',
+    label: '옥탑층',
     shortLabel: '옥탑층',
     roofExposure: 1.05,
     floorExposure: 0.25, // 일부 옥상 슬래브 걸침
