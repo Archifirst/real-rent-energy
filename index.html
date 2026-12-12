@@ -263,23 +263,37 @@
             <h2 class="card-title" id="sec3Title">층 경계조건 및 방위·창호 성능</h2>
             <p class="card-desc">반지하·1층·필로티 걸침 비율·최상층·옥탑 여부가 겨울 난방비의 30% 이상을 좌우합니다.</p>
           </div>
+          <button type="button" class="btn btn-sm btn-soft" id="btnOpenSectionGuide">단면도 팝업 보기</button>
         </div>
 
-        <div class="floor-visual-grid">
-          <div>
-            <div class="field">
-              <label for="floorPosition">해당 실(Unit)의 수직 위치</label>
-              <select id="floorPosition">
-                <option value="semi_basement">반지하 / 지하층</option>
-                <option value="first_floor">1층 (지면 · 지하주차장 위)</option>
-                <option value="piloti_second">필로티 위 2층 (부분 걸침 비율 설정)</option>
-                <option value="middle_floor">중간층 (상·하부 모두 세대 있음)</option>
-                <option value="top_floor">최상층 (바로 위 지붕/옥상)</option>
-                <option value="rooftop">옥탑층 (지붕 + 사방 외기 노출)</option>
-              </select>
-              <span class="help-text" id="floorPositionDesc"></span>
-            </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="floorPosition">
+              해당 실(Unit)의 수직 위치
+              <button type="button" class="help-pill-btn" id="btnOpenSectionInline" aria-label="층 위치 단면도 설명 팝업 열기">? 단면도</button>
+            </label>
+            <select id="floorPosition">
+              <option value="semi_basement">반지하 / 지하층</option>
+              <option value="first_floor">1층 (지면 · 지하주차장 위)</option>
+              <option value="piloti_second">필로티 위 2층 (부분 걸침 비율 설정)</option>
+              <option value="middle_floor">중간층 (상·하부 모두 세대 있음)</option>
+              <option value="top_floor">최상층 (바로 위 지붕/옥상)</option>
+              <option value="rooftop">옥탑층 (지붕 + 사방 외기 노출)</option>
+            </select>
+          </div>
 
+          <div class="field">
+            <label for="exposedWallCount">외기에 접한 벽면 수</label>
+            <select id="exposedWallCount">
+              <option value="1">1면 (양옆·뒤 모두 인접세대)</option>
+              <option value="2" selected>2면 (코너 세대 / 일반 원·투룸)</option>
+              <option value="3">3면 (건물 끝·돌출형)</option>
+              <option value="4">4면 (단독·옥탑형)</option>
+            </select>
+          </div>
+
+          <div class="field full">
+            <div class="floor-desc-strip" id="floorPositionDesc"></div>
             <!-- 필로티 걸침 비율 / 면적 조절 패널 -->
             <div class="piloti-panel" id="pilotiPanel" hidden>
               <div class="piloti-panel-title">필로티(주차장 외기) 하부 걸침 비율 설정</div>
@@ -292,46 +306,33 @@
               </div>
               <span class="help-text">예: 절반만 주차장 천장 위이고 나머지는 아래 세대 위라면 50%로 맞추세요.</span>
             </div>
-
-            <div class="form-grid" style="margin-top:12px;">
-              <div class="field">
-                <label for="exposedWallCount">외기에 접한 벽면 수</label>
-                <select id="exposedWallCount">
-                  <option value="1">1면 (양옆·뒤 모두 인접세대)</option>
-                  <option value="2" selected>2면 (코너 세대 / 일반 원·투룸)</option>
-                  <option value="3">3면 (건물 끝·돌출형)</option>
-                  <option value="4">4면 (단독·옥탑형)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="orientation">주 창호 방위 (향)</label>
-                <select id="orientation">
-                  <option value="S">남향 (겨울 채광 최적)</option>
-                  <option value="SE">남동향</option>
-                  <option value="SW">남서향 (여름 오후 일사 주의)</option>
-                  <option value="E">동향</option>
-                  <option value="W">서향 (여름 서향열 높음)</option>
-                  <option value="NE">북동향</option>
-                  <option value="NW">북서향</option>
-                  <option value="N">북향 (겨울 채광 부족)</option>
-                </select>
-              </div>
-              <div class="field full">
-                <label for="glazingType">창호 유리 사양</label>
-                <select id="glazingType">
-                  <option value="auto">허가년도 법규 기준 자동 추정</option>
-                  <option value="single">단판유리 (구축 알루미늄/목재창)</option>
-                  <option value="double_old">일반 복층유리 (구형 이중창/PVC)</option>
-                  <option value="double_pvc">일반 복층 이중창 (기밀 양호)</option>
-                  <option value="lowe_double">로이(Low-E) 복층 + 아르곤</option>
-                  <option value="lowe_triple">로이(Low-E) 삼중 시스템창호</option>
-                </select>
-              </div>
-            </div>
           </div>
 
-          <!-- 실시간 건축 단면도 SVG -->
-          <div class="section-svg-box" id="buildingSectionContainer"></div>
+          <div class="field">
+            <label for="orientation">주 창호 방위 (향)</label>
+            <select id="orientation">
+              <option value="S">남향 (겨울 채광 최적)</option>
+              <option value="SE">남동향</option>
+              <option value="SW">남서향 (여름 오후 일사 주의)</option>
+              <option value="E">동향</option>
+              <option value="W">서향 (여름 서향열 높음)</option>
+              <option value="NE">북동향</option>
+              <option value="NW">북서향</option>
+              <option value="N">북향 (겨울 채광 부족)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="glazingType">창호 유리 사양</label>
+            <select id="glazingType">
+              <option value="auto">허가년도 법규 기준 자동 추정</option>
+              <option value="single">단판유리 (구축 알루미늄/목재창)</option>
+              <option value="double_old">일반 복층유리 (구형 이중창/PVC)</option>
+              <option value="double_pvc">일반 복층 이중창 (기밀 양호)</option>
+              <option value="lowe_double">로이(Low-E) 복층 + 아르곤</option>
+              <option value="lowe_triple">로이(Low-E) 삼중 시스템창호</option>
+            </select>
+          </div>
         </div>
 
         <!-- 향별 창호 면적 상세 설정 -->
@@ -661,6 +662,21 @@
         <button type="button" class="btn" id="btnClearApiKeys">저장된 키 삭제</button>
         <button type="button" class="btn btn-primary" id="btnSaveApiKeys">저장하기</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 층 경계조건 단면도 설명 팝업 모달 -->
+  <div class="modal-backdrop" id="sectionModal" role="dialog" aria-modal="true" aria-labelledby="sectionModalTitle">
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-head">
+        <h2 id="sectionModalTitle">층 경계조건 · 외기 노출 단면도 안내</h2>
+        <button type="button" class="btn btn-sm" data-close-modal="sectionModal">닫기</button>
+      </div>
+      <div class="section-svg-box section-popup-box" id="buildingSectionContainer"></div>
+      <div class="status-banner" id="sectionPopupDesc" style="margin-top:12px;"></div>
+      <p class="help-text" style="margin-top:10px;">
+        ISO 13789 기준 온도저감계수(b<sub>tr</sub>)를 반영해 외기 직접 노출(필로티·지붕 1.0), 지중·지하주차장(0.55~0.60), 인접 난방세대(0.0)의 열손실 차이를 정밀 계산합니다.
+      </p>
     </div>
   </div>
 

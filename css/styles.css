@@ -487,19 +487,48 @@ input[type="range"] {
   cursor: pointer;
 }
 
-/* Floor Section Visualizer Grid */
-.floor-visual-grid {
-  display: grid;
-  grid-template-columns: 1fr 220px;
-  gap: 16px;
-  align-items: start;
+/* Floor Section Popup & Inline Helper */
+.help-pill-btn {
+  border: 1px solid #bfdbfe;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.help-pill-btn:hover {
+  background: #dbeafe;
+  border-color: var(--accent);
+}
+
+.floor-desc-strip {
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
 }
 
 .section-svg-box {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 8px;
+  padding: 10px;
+}
+
+.section-popup-box {
+  max-width: 340px;
+  margin: 0 auto;
+}
+
+.modal-dialog-sm {
+  max-width: 440px;
 }
 
 .section-svg {
@@ -509,7 +538,7 @@ input[type="range"] {
 }
 
 .piloti-panel {
-  margin-top: 10px;
+  margin-top: 8px;
   padding: 12px;
   border-radius: var(--radius-sm);
   background: var(--rose-soft);
@@ -1211,7 +1240,6 @@ details.expert-box[open] > summary::after {
 @media (max-width: 640px) {
   .form-grid,
   .form-grid-3,
-  .floor-visual-grid,
   .appliance-list,
   .donut-grid {
     grid-template-columns: 1fr;

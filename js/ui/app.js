@@ -213,6 +213,9 @@ function recalculateAndRender() {
   $('pilotiPanel').hidden = !floorMeta.pilotiSupported;
   $('pilotiRatioText').textContent = `${sim.envelope.pilotiRatioPct}% (${sim.envelope.pilotiExposedAreaM2}㎡ 외기 노출)`;
   $('buildingSectionContainer').innerHTML = renderBuildingSectionSvg(state.floorPosition, sim.envelope.pilotiRatioPct);
+  if ($('sectionPopupDesc')) {
+    $('sectionPopupDesc').textContent = `${floorMeta.label} — ${floorMeta.description}`;
+  }
 
   // 창호 자동 추정 안내
   const autoWin = estimateWindowAreasByOrientation(
@@ -960,6 +963,10 @@ function bindEvents() {
     downloadFile('realrent-openstudio-model.json', content, 'application/json;charset=utf-8');
   });
 
+  // 층 단면도 팝업 열기
+  $('btnOpenSectionGuide').addEventListener('click', () => openModal('sectionModal'));
+  $('btnOpenSectionInline').addEventListener('click', () => openModal('sectionModal'));
+
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
   });
@@ -967,6 +974,11 @@ function bindEvents() {
     bg.addEventListener('click', (e) => {
       if (e.target === bg) closeModal(bg.id);
     });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+    }
   });
 
   $('btnScrollToResult').addEventListener('click', () => {
