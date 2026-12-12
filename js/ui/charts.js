@@ -279,25 +279,53 @@ export function renderCostDonutChart(summary) {
 
   const total = Math.max(1, items.reduce((s, i) => s + i.value, 0));
   const r = 64;
+  const ringWidth = 20;
+  const rOuter = r + ringWidth / 2;
+  const rInner = r - ringWidth / 2;
   const cx = 86;
   const cy = 86;
-  const circumference = 2 * Math.PI * r;
-  let offset = 0;
 
-  const circles = items
-    .filter((i) => i.value > 0)
-    .map((item) => {
+  // SVG <circle> + stroke-dasharray는 12시 이음새에서 Skia 렌더링 깨짐(계단·삼각 노치)이
+  // 발생할 수 있으므로, 외곽/내곽 원호를 직접 연결한 정확한 환형(annular sector) <path>로 그립니다.
+  const activeItems = items.filter((i) => i.value > 0);
+  const startOffsetRad = -Math.PI / 2;
+  let cumVal = 0;
+
+  const slices = activeItems
+    .map((item, idx) => {
       const pct = item.value / total;
-      const dash = pct * circumference;
-      const circle = `
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent"
-          stroke="${item.color}" stroke-width="20"
-          stroke-dasharray="${dash.toFixed(2)} ${(circumference - dash).toFixed(2)}"
-          stroke-dashoffset="${(-offset).toFixed(2)}"
-          transform="rotate(-90 ${cx} ${cy})" />
-      `;
-      offset += dash;
-      return circle;
+      if (activeItems.length === 1 || pct >= 0.9999) {
+        return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${item.color}" stroke-width="${ringWidth}" />`;
+      }
+
+      const startAngle = startOffsetRad + (cumVal / total) * Math.PI * 2;
+      cumVal += item.value;
+      const isLast = idx === activeItems.length - 1;
+      const endAngle = isLast
+        ? startOffsetRad + Math.PI * 2
+        : startOffsetRad + (cumVal / total) * Math.PI * 2;
+
+      const sweepAngle = endAngle - startAngle;
+      const largeArc = sweepAngle > Math.PI ? 1 : 0;
+
+      const ox1 = cx + rOuter * Math.cos(startAngle);
+      const oy1 = cy + rOuter * Math.sin(startAngle);
+      const ox2 = cx + rOuter * Math.cos(endAngle);
+      const oy2 = cy + rOuter * Math.sin(endAngle);
+      const ix2 = cx + rInner * Math.cos(endAngle);
+      const iy2 = cy + rInner * Math.sin(endAngle);
+      const ix1 = cx + rInner * Math.cos(startAngle);
+      const iy1 = cy + rInner * Math.sin(startAngle);
+
+      const d = [
+        `M ${ox1.toFixed(3)} ${oy1.toFixed(3)}`,
+        `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${ox2.toFixed(3)} ${oy2.toFixed(3)}`,
+        `L ${ix2.toFixed(3)} ${iy2.toFixed(3)}`,
+        `A ${rInner} ${rInner} 0 ${largeArc} 0 ${ix1.toFixed(3)} ${iy1.toFixed(3)}`,
+        'Z',
+      ].join(' ');
+
+      return `<path d="${d}" fill="${item.color}" />`;
     })
     .join('');
 
@@ -315,9 +343,9 @@ export function renderCostDonutChart(summary) {
 
   return `
     <div class="donut-grid">
-      <svg viewBox="0 0 172 172" class="donut-svg" role="img" aria-label="실질 월세 구성 비율">
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="#EEF3F1" stroke-width="20" />
-        ${circles}
+      <svg viewBox="0 0 172 172" class="donut-svg" shape-rendering="geometricPrecision" role="img" aria-label="실질 월세 구성 비율">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#EEF3F1" stroke-width="${ringWidth}" />
+        ${slices}
         <text x="${cx}" y="${cy - 5}" text-anchor="middle" font-size="11" fill="#637E83">월 평균</text>
         <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="16" font-weight="800" fill="#1B3034" class="tabular">${formatManWon(total)}</text>
       </svg>
