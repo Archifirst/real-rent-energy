@@ -743,7 +743,7 @@ function bindEvents() {
     state.ledgerVerified = false;
     $('listingUrl').value = '';
     $('listingText').value = '';
-    setBanner('importStatus', '', '');
+    clearListingAttachment({ clearBanner: true });
     setBanner('addressLookupStatus', '', '');
     syncFormFromState();
     updateFormHelperUI();
@@ -794,14 +794,53 @@ function bindEvents() {
     setBanner('importStatus', `"${sample.title}" 샘플을 불러왔습니다. 아래 버튼을 눌러 조건을 확인하세요.`, 'success');
   });
 
-  // 화면 캡처 사진 & PDF 업로드 / 드래그 / Ctrl+V 붙여넣기 -> Gemini 멀티모달 자동 추출
+  // 화면 캡처 사진 & PDF 업로드 / 드래그 / Ctrl+V 붙여넣기 / 삭제 -> Gemini 멀티모달 자동 추출
   let lastPreviewObjectUrl = '';
+  let currentUploadAbortController = null;
+  let uploadRequestSeq = 0;
 
   function formatFileSize(bytes) {
     const n = Number(bytes) || 0;
     if (n <= 0) return '';
     if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function clearListingAttachment({ clearBanner = true } = {}) {
+    uploadRequestSeq += 1;
+    if (currentUploadAbortController) {
+      currentUploadAbortController.abort();
+      currentUploadAbortController = null;
+    }
+    if (lastPreviewObjectUrl) {
+      URL.revokeObjectURL(lastPreviewObjectUrl);
+      lastPreviewObjectUrl = '';
+    }
+    const fileInput = $('screenshotFile');
+    if (fileInput) fileInput.value = '';
+
+    const previewImg = $('screenshotPreviewImg');
+    if (previewImg) {
+      previewImg.hidden = true;
+      previewImg.removeAttribute('src');
+    }
+    const pdfBadge = $('pdfPreviewBadge');
+    if (pdfBadge) pdfBadge.hidden = true;
+    const previewName = $('screenshotPreviewName');
+    if (previewName) previewName.textContent = '';
+    const previewMeta = $('screenshotPreviewMeta');
+    if (previewMeta) previewMeta.textContent = '';
+    const previewWrap = $('screenshotPreviewWrap');
+    if (previewWrap) previewWrap.hidden = true;
+
+    const uploadBtn = $('btnUploadScreenshot');
+    if (uploadBtn) {
+      uploadBtn.disabled = false;
+      uploadBtn.textContent = '사진 · PDF 선택';
+    }
+    if (clearBanner) {
+      setBanner('importStatus', '', '');
+    }
   }
 
   async function handleListingScreenshotFile(file) {
@@ -814,6 +853,13 @@ function bindEvents() {
     }
 
     selectInputMethod('screenshot');
+    if (currentUploadAbortController) {
+      currentUploadAbortController.abort();
+    }
+    const reqSeq = ++uploadRequestSeq;
+    const abortController = new AbortController();
+    currentUploadAbortController = abortController;
+
     if (lastPreviewObjectUrl) {
       URL.revokeObjectURL(lastPreviewObjectUrl);
       lastPreviewObjectUrl = '';
@@ -856,11 +902,16 @@ function bindEvents() {
       const { base64, mimeType } = await compressImageFileToBase64(file, 1600, 0.84, {
         maxPdfMB: clientApiKey ? 10 : 3.2,
       });
+      if (reqSeq !== uploadRequestSeq || abortController.signal.aborted) return;
+
       const { parsed } = await analyzeListingScreenshotWithGemini(
         base64,
         mimeType,
-        clientApiKey
+        clientApiKey,
+        { signal: abortController.signal }
       );
+      if (reqSeq !== uploadRequestSeq || abortController.signal.aborted) return;
+
       const extractedCount = Object.entries(parsed).filter(
         ([k, v]) => k !== 'notes' && v !== null && v !== undefined && v !== ''
       ).length;
@@ -883,13 +934,25 @@ function bindEvents() {
         );
       }
     } catch (err) {
+      if (reqSeq !== uploadRequestSeq || err?.name === 'UserCancelledError' || abortController.signal.aborted) {
+        return;
+      }
       $('screenshotPreviewMeta').textContent = '판독 실패';
       setBanner('importStatus', err.message, 'error');
     } finally {
-      $('btnUploadScreenshot').disabled = false;
-      $('btnUploadScreenshot').textContent = '사진 · PDF 선택';
+      if (reqSeq === uploadRequestSeq) {
+        if (currentUploadAbortController === abortController) {
+          currentUploadAbortController = null;
+        }
+        $('btnUploadScreenshot').disabled = false;
+        $('btnUploadScreenshot').textContent = '사진 · PDF 선택';
+      }
     }
   }
+
+  $('btnRemoveAttachment')?.addEventListener('click', () => {
+    clearListingAttachment({ clearBanner: true });
+  });
 
   $('btnUploadScreenshot').addEventListener('click', () => $('screenshotFile').click());
   $('screenshotFile').addEventListener('change', (e) => {

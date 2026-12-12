@@ -3,7 +3,7 @@
 - 정적 웹 앱(HTML/CSS/ES Modules) 제공
 - /api/parse-listing: 부동산 링크 공개 메타데이터(OG/title/description) 안전 조회 (SSRF 방어 포함)
 - /api/building-ledger: 국토교통부 건축HUB 건축물대장(BldRgstHubService/getBrTitleInfo) 조회
-- /api/gemini-analyze: Google Gemini 2.5 Flash API 서버 프록시 (.env의 GEMINI_API_KEY 보호)
+- /api/gemini-analyze: Google Gemini API 서버 프록시 (.env의 GEMINI_API_KEY 보호, 자동 최신 모델 탐색)
 
 실행 방법:
     python server.py
@@ -26,6 +26,65 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PORT = int(os.environ.get("PORT", "8765"))
+
+DEFAULT_GEMINI_MODELS = [
+    "gemini-flash-latest",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash-lite",
+]
+EXCLUDED_GEMINI_RE = re.compile(
+    r"(embedding|imagen|veo|tts|audio|live|robotics|computer-use|deep-research|aqa|bisection|learnlm|gemma|image-generation)",
+    re.IGNORECASE,
+)
+_CACHED_GEMINI_MODEL = ""
+
+
+def normalize_gemini_model_id(name: str) -> str:
+    return re.sub(r"^models/", "", str(name or "")).strip()
+
+
+def score_gemini_model(model_id: str) -> float:
+    lower = model_id.lower()
+    if "gemini" not in lower or EXCLUDED_GEMINI_RE.search(lower):
+        return -1.0
+    m = re.search(r"gemini-(\d+(?:\.\d+)?)", lower)
+    ver = float(m.group(1)) if m else 1.0
+    score = ver * 100.0
+    if lower == "gemini-flash-latest":
+        score += 450.0
+    if "flash" in lower and "lite" not in lower:
+        score += 60.0
+    elif "flash-lite" in lower:
+        score += 40.0
+    elif "pro" in lower:
+        score += 20.0
+    if "preview" in lower or "exp" in lower:
+        score -= 8.0
+    return score
+
+
+def pick_best_gemini_models(raw_models: list) -> list[str]:
+    scored = []
+    for item in raw_models or []:
+        methods = item.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        mid = normalize_gemini_model_id(item.get("name", ""))
+        sc = score_gemini_model(mid)
+        if sc > 0:
+            scored.append((sc, mid))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    return [mid for _, mid in scored]
+
+
+def discover_active_gemini_models(api_key: str) -> list[str]:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={urllib.parse.quote(api_key)}"
+    try:
+        with urllib.request.urlopen(url, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        return pick_best_gemini_models(data.get("models") or [])
+    except Exception:
+        return []
 
 
 def load_dotenv(env_path: Path) -> None:
@@ -332,35 +391,68 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
                 }
             )
 
-        endpoint = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.5-flash:generateContent?key={urllib.parse.quote(api_key)}"
-        )
-        payload_obj = {"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2}}
+        payload_obj = {"contents": [{"parts": parts}]}
         if use_google_search:
             payload_obj["tools"] = [{"google_search": {}}]
         req_payload = json.dumps(payload_obj).encode("utf-8")
-        req = urllib.request.Request(
-            endpoint,
-            data=req_payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="replace"))
-            candidates = data.get("candidates") or []
-            text = ""
-            if candidates:
-                text = "\n".join(
-                    p.get("text", "") for p in candidates[0].get("content", {}).get("parts", [])
-                ).strip()
-            self._send_json(200, {"ok": True, "text": text})
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8", errors="replace")[:200]
-            self._send_json(502, {"ok": False, "message": f"Gemini API 오류 ({e.code}): {err_body}"})
-        except Exception as e:
-            self._send_json(502, {"ok": False, "message": f"Gemini 통신 실패: {e}"})
+
+        global _CACHED_GEMINI_MODEL
+        env_model = normalize_gemini_model_id(os.environ.get("GEMINI_MODEL", ""))
+        initial_queue = [m for m in [env_model, _CACHED_GEMINI_MODEL, *DEFAULT_GEMINI_MODELS] if m]
+        tried = set()
+        last_status = 502
+        last_err = "알 수 없는 오류"
+
+        def try_models(models: list[str]):
+            nonlocal last_status, last_err
+            global _CACHED_GEMINI_MODEL
+            for mid in models:
+                if not mid or mid in tried:
+                    continue
+                tried.add(mid)
+                endpoint = (
+                    "https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{urllib.parse.quote(mid)}:generateContent?key={urllib.parse.quote(api_key)}"
+                )
+                req = urllib.request.Request(
+                    endpoint,
+                    data=req_payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=45) as resp:
+                        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                    candidates = data.get("candidates") or []
+                    text = ""
+                    if candidates:
+                        text = "\n".join(
+                            p.get("text", "") for p in candidates[0].get("content", {}).get("parts", [])
+                        ).strip()
+                    _CACHED_GEMINI_MODEL = mid
+                    return {"text": text, "model": mid}
+                except urllib.error.HTTPError as e:
+                    last_status = e.code
+                    last_err = e.read().decode("utf-8", errors="replace")[:220]
+                    if e.code not in (404, 429, 503):
+                        break
+                except Exception as e:
+                    last_status = 502
+                    last_err = str(e)
+                    break
+            return None
+
+        result = try_models(initial_queue)
+        if result is None and last_status in (404, 429, 503):
+            _CACHED_GEMINI_MODEL = ""
+            discovered = [m for m in discover_active_gemini_models(api_key) if m not in tried]
+            if discovered:
+                result = try_models(discovered[:4])
+
+        if result is not None:
+            self._send_json(200, {"ok": True, "text": result["text"], "model": result["model"]})
+        else:
+            self._send_json(502, {"ok": False, "message": f"Gemini API 오류 ({last_status}): {last_err}"})
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):

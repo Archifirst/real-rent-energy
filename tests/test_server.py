@@ -87,6 +87,22 @@ class TestRealRentServer(unittest.TestCase):
             self.assertFalse(data["ok"])
             self.assertIn("DATA_GO_KR_SERVICE_KEY", data["message"])
 
+    def test_pick_best_gemini_models_ranking(self):
+        sample_models = [
+            {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+            {"name": "models/gemini-2.5-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-2.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-3-flash-preview", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-flash-latest", "supportedGenerationMethods": ["generateContent"]},
+        ]
+        ranked = server.pick_best_gemini_models(sample_models)
+        self.assertEqual(ranked[0], "gemini-flash-latest")
+        self.assertEqual(ranked[1], "gemini-3.8-flash")
+        self.assertEqual(ranked[2], "gemini-3-flash-preview")
+        self.assertNotIn("gemini-2.5-flash-tts", ranked)
+        self.assertNotIn("text-embedding-004", ranked)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
