@@ -3,7 +3,7 @@
 - 정적 웹 앱(HTML/CSS/ES Modules) 제공
 - /api/parse-listing: 부동산 링크 공개 메타데이터(OG/title/description) 안전 조회 (SSRF 방어 포함)
 - /api/building-ledger: 국토교통부 건축HUB 건축물대장(BldRgstHubService/getBrTitleInfo) 조회
-- /api/gemini-analyze: Google Gemini API 서버 프록시 (.env의 GEMINI_API_KEY 보호, 자동 최신 모델 탐색)
+- /api/gemini-analyze: Google Gemini 2.5 Flash API 서버 프록시 (.env의 GEMINI_API_KEY 보호)
 
 실행 방법:
     python server.py
@@ -376,6 +376,8 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
         prompt = str(body.get("prompt", "")).strip()
         inline_data = body.get("inlineData")
         use_google_search = bool(body.get("useGoogleSearch", False))
+        expect_json = bool(body.get("expectJson", False))
+        fast_mode = bool(body.get("fastMode", True))
         if not prompt:
             self._send_json(400, {"ok": False, "message": "프롬프트가 비어 있습니다."})
             return
@@ -391,15 +393,62 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
                 }
             )
 
-        payload_obj = {"contents": [{"parts": parts}]}
-        if use_google_search:
-            payload_obj["tools"] = [{"google_search": {}}]
-        req_payload = json.dumps(payload_obj).encode("utf-8")
+        def build_payload(mid: str, strip_thinking: bool = False, force_budget_zero: bool = False) -> bytes:
+            payload_obj = {"contents": [{"parts": parts}]}
+            if use_google_search:
+                payload_obj["tools"] = [{"google_search": {}}]
+            gen_cfg = {}
+            if expect_json:
+                gen_cfg["temperature"] = 0.1
+                if not use_google_search:
+                    gen_cfg["responseMimeType"] = "application/json"
+            if fast_mode and not strip_thinking:
+                low = mid.lower()
+                if force_budget_zero or low.startswith("gemini-2.5-"):
+                    gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+                elif low.startswith("gemini-3") or low == "gemini-flash-latest":
+                    gen_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
+            if gen_cfg:
+                payload_obj["generationConfig"] = gen_cfg
+            return json.dumps(payload_obj).encode("utf-8")
+
+        def invoke_single(mid: str, raw_payload: bytes):
+            endpoint = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{urllib.parse.quote(mid)}:generateContent?key={urllib.parse.quote(api_key)}"
+            )
+            req = urllib.request.Request(
+                endpoint,
+                data=raw_payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=35) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                candidates = data.get("candidates") or []
+                text = ""
+                if candidates:
+                    raw_parts = candidates[0].get("content", {}).get("parts", [])
+                    ans_parts = [p.get("text", "") for p in raw_parts if isinstance(p, dict) and not p.get("thought") and p.get("text")]
+                    if not ans_parts:
+                        ans_parts = [p.get("text", "") for p in raw_parts if isinstance(p, dict) and p.get("text")]
+                    text = "\n".join(ans_parts).strip()
+                if not text:
+                    return False, 502, "Gemini 응답이 비어 있습니다."
+                return True, 200, text
+            except urllib.error.HTTPError as e:
+                return False, e.code, e.read().decode("utf-8", errors="replace")[:260]
+            except socket.timeout:
+                return False, 408, f"모델({mid}) 응답 시간 초과"
+            except Exception as e:
+                return False, 502, str(e)
 
         global _CACHED_GEMINI_MODEL
         env_model = normalize_gemini_model_id(os.environ.get("GEMINI_MODEL", ""))
         initial_queue = [m for m in [env_model, _CACHED_GEMINI_MODEL, *DEFAULT_GEMINI_MODELS] if m]
         tried = set()
+        retriable = {404, 408, 429, 500, 502, 503, 504}
         last_status = 502
         last_err = "알 수 없는 오류"
 
@@ -410,49 +459,32 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
                 if not mid or mid in tried:
                     continue
                 tried.add(mid)
-                endpoint = (
-                    "https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"{urllib.parse.quote(mid)}:generateContent?key={urllib.parse.quote(api_key)}"
-                )
-                req = urllib.request.Request(
-                    endpoint,
-                    data=req_payload,
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                try:
-                    with urllib.request.urlopen(req, timeout=45) as resp:
-                        data = json.loads(resp.read().decode("utf-8", errors="replace"))
-                    candidates = data.get("candidates") or []
-                    text = ""
-                    if candidates:
-                        text = "\n".join(
-                            p.get("text", "") for p in candidates[0].get("content", {}).get("parts", [])
-                        ).strip()
+                ok, code, payload_or_err = invoke_single(mid, build_payload(mid))
+                if not ok and code == 400 and fast_mode:
+                    if mid.lower().startswith("gemini-3") or mid.lower() == "gemini-flash-latest":
+                        ok, code, payload_or_err = invoke_single(mid, build_payload(mid, force_budget_zero=True))
+                    if not ok and code == 400:
+                        ok, code, payload_or_err = invoke_single(mid, build_payload(mid, strip_thinking=True))
+                if ok:
                     _CACHED_GEMINI_MODEL = mid
-                    return {"text": text, "model": mid}
-                except urllib.error.HTTPError as e:
-                    last_status = e.code
-                    last_err = e.read().decode("utf-8", errors="replace")[:220]
-                    if e.code not in (404, 429, 503):
-                        break
-                except Exception as e:
-                    last_status = 502
-                    last_err = str(e)
+                    return {"text": payload_or_err, "model": mid}
+                last_status = code
+                last_err = payload_or_err
+                if code not in retriable:
                     break
             return None
 
         result = try_models(initial_queue)
-        if result is None and last_status in (404, 429, 503):
+        if result is None and last_status in retriable:
             _CACHED_GEMINI_MODEL = ""
             discovered = [m for m in discover_active_gemini_models(api_key) if m not in tried]
             if discovered:
-                result = try_models(discovered[:4])
+                result = try_models(discovered[:3])
 
         if result is not None:
             self._send_json(200, {"ok": True, "text": result["text"], "model": result["model"]})
         else:
-            self._send_json(502, {"ok": False, "message": f"Gemini API 오류 ({last_status}): {last_err}"})
+            self._send_json(400 if last_status == 400 else 502, {"ok": False, "message": f"Gemini API 오류 ({last_status}): {last_err}"})
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):

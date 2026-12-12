@@ -72,14 +72,66 @@ async function discoverActiveDirectModels(apiKey, externalSignal) {
 
 function extractJsonObject(rawText) {
   const str = String(rawText || '').trim();
-  const fenced = str.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1].trim() : str;
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error('AI 응답에서 JSON 구조를 찾을 수 없습니다.');
+  if (!str) {
+    throw new Error('AI 응답이 비어 있습니다.');
   }
-  return JSON.parse(candidate.slice(start, end + 1));
+
+  // 1) 순수 JSON 직접 파싱
+  try {
+    const direct = JSON.parse(str);
+    if (direct && typeof direct === 'object' && !Array.isArray(direct)) return direct;
+  } catch {
+    // fallback below
+  }
+
+  // 2) ```json ... ``` 코드블록 우선 파싱
+  const fencedMatches = [...str.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)];
+  for (const m of fencedMatches) {
+    try {
+      const parsed = JSON.parse(m[1].trim());
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      // try next block
+    }
+  }
+
+  // 3) 문자열 리터럴을 고려한 균형 중괄호({ ... }) 스캔
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start !== -1) {
+        try {
+          const parsed = JSON.parse(str.slice(start, i + 1));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        } catch {
+          // continue scanning
+        }
+        start = -1;
+      }
+    }
+  }
+
+  throw new Error('AI 응답에서 유효한 JSON 구조를 찾을 수 없습니다.');
 }
 
 export function isPdfFile(fileOrBlob) {
@@ -156,7 +208,40 @@ export function compressImageFileToBase64(fileOrBlob, maxDim = 1600, quality = 0
   });
 }
 
-async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoogleSearch = false, signal = null }) {
+function buildDirectPayload(modelId, parts, { useGoogleSearch = false, expectJson = false, fastMode = true, stripThinkingConfig = false, forceThinkingBudgetZero = false } = {}) {
+  const body = { contents: [{ parts }] };
+  if (useGoogleSearch) {
+    body.tools = [{ google_search: {} }];
+  }
+  const genConfig = {};
+  if (expectJson) {
+    genConfig.temperature = 0.1;
+    if (!useGoogleSearch) {
+      genConfig.responseMimeType = 'application/json';
+    }
+  }
+  if (fastMode && !stripThinkingConfig) {
+    const lower = String(modelId || '').toLowerCase();
+    if (forceThinkingBudgetZero || lower.startsWith('gemini-2.5-')) {
+      genConfig.thinkingConfig = { thinkingBudget: 0 };
+    } else if (lower.startsWith('gemini-3') || lower === 'gemini-flash-latest') {
+      genConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+    }
+  }
+  if (Object.keys(genConfig).length > 0) {
+    body.generationConfig = genConfig;
+  }
+  return body;
+}
+
+function extractPartsText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const answerParts = parts.filter((p) => p && !p.thought && typeof p.text === 'string' && p.text.trim());
+  const source = answerParts.length > 0 ? answerParts : parts.filter((p) => p && typeof p.text === 'string');
+  return source.map((p) => p.text).join('\n').trim();
+}
+
+async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoogleSearch = false, expectJson = false, fastMode = true, signal = null }) {
   const parts = [{ text: prompt }];
   if (inlineData && inlineData.data && inlineData.mimeType) {
     parts.push({
@@ -167,19 +252,22 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
     });
   }
 
+  const retriableStatuses = new Set([404, 408, 429, 500, 502, 503, 504]);
+
   // 1) 클라이언트 API 키가 명시되어 있으면 직접 호출 (최신 모델 자동 폴백 + ListModels 탐색 포함)
   if (clientApiKey && clientApiKey.trim()) {
     const cleanKey = clientApiKey.trim();
-    const body = { contents: [{ parts }] };
-    if (useGoogleSearch) {
-      body.tools = [{ google_search: {} }];
-    }
+    const invokeOpts = { useGoogleSearch, expectJson, fastMode };
 
-    const invokeDirect = async (modelId) => {
+    const invokeSingleDirect = async (modelId, body) => {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort('timeout'), 45000);
-      const onExternalAbort = () => controller.abort('cancelled');
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 35000);
+      const onExternalAbort = () => controller.abort();
       if (signal) {
         if (signal.aborted) {
           clearTimeout(timer);
@@ -202,7 +290,7 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
           return { ok: false, status: resp.status, errBody };
         }
         const data = await resp.json();
-        const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
+        const text = extractPartsText(data);
         if (!text) return { ok: false, status: 502, errBody: 'Gemini 응답이 비어 있습니다.' };
         return { ok: true, text, model: modelId };
       } catch (e) {
@@ -212,13 +300,29 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
           err.name = 'UserCancelledError';
           throw err;
         }
-        if (e.name === 'AbortError') {
-          throw new Error('AI 분석 시간이 초과되었습니다. PDF 페이지가 많다면 핵심 페이지만 캡처해 다시 시도해 주세요.');
+        if (timedOut || e?.name === 'AbortError' || e?.name === 'TimeoutError') {
+          return { ok: false, status: 408, errBody: `모델(${modelId}) 응답 시간 초과` };
         }
-        throw e;
+        return { ok: false, status: 502, errBody: e?.message || String(e || '네트워크 오류') };
       } finally {
         if (signal) signal.removeEventListener('abort', onExternalAbort);
       }
+    };
+
+    const invokeDirect = async (modelId) => {
+      let body = buildDirectPayload(modelId, parts, invokeOpts);
+      let res = await invokeSingleDirect(modelId, body);
+      if (!res.ok && res.status === 400 && body.generationConfig?.thinkingConfig) {
+        if (body.generationConfig.thinkingConfig.thinkingLevel) {
+          body = buildDirectPayload(modelId, parts, { ...invokeOpts, forceThinkingBudgetZero: true });
+          res = await invokeSingleDirect(modelId, body);
+        }
+        if (!res.ok && res.status === 400) {
+          body = buildDirectPayload(modelId, parts, { ...invokeOpts, stripThinkingConfig: true });
+          res = await invokeSingleDirect(modelId, body);
+        }
+      }
+      return res;
     };
 
     const initialQueue = [
@@ -238,7 +342,7 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
           return res;
         }
         lastErr = res;
-        if (res.status !== 404 && res.status !== 429 && res.status !== 503) {
+        if (!retriableStatuses.has(res.status)) {
           break;
         }
       }
@@ -246,24 +350,31 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
     };
 
     let success = await tryQueue(initialQueue);
-    if (!success && (!lastErr || lastErr.status === 404 || lastErr.status === 429 || lastErr.status === 503)) {
+    if (!success && (!lastErr || retriableStatuses.has(lastErr.status))) {
       cachedDirectModel = '';
       const discovered = (await discoverActiveDirectModels(cleanKey, signal)).filter((m) => !tried.has(m));
       if (discovered.length > 0) {
-        success = await tryQueue(discovered.slice(0, 4));
+        success = await tryQueue(discovered.slice(0, 3));
       }
     }
 
     if (success) {
       return { text: success.text, via: 'direct_byok', model: success.model };
     }
-    throw new Error(`Gemini API 오류 (${lastErr?.status || 502}): ${String(lastErr?.errBody || '').slice(0, 220)}`);
+    if (lastErr?.status === 408) {
+      throw new Error('AI 분석 시간이 초과되었습니다. PDF 페이지가 많다면 핵심 페이지만 캡처해 다시 시도해 주세요.');
+    }
+    throw new Error(`Gemini API 오류 (${lastErr?.status || 502}): ${String(lastErr?.errBody || '알 수 없는 오류').slice(0, 240)}`);
   }
 
   // 2) 서버 프록시 시도 (/api/gemini-analyze)
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort('timeout'), 45000);
-  const onExternalAbort = () => controller.abort('cancelled');
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 70000);
+  const onExternalAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) {
       clearTimeout(timer);
@@ -277,13 +388,16 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
     const resp = await fetch('/api/gemini-analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, inlineData, useGoogleSearch }),
+      body: JSON.stringify({ prompt, inlineData, useGoogleSearch, expectJson, fastMode }),
       signal: controller.signal,
     });
     clearTimeout(timer);
     if (!resp.ok) {
       const errData = await resp.json().catch(() => ({}));
-      throw new Error(errData.message || '서버에 GEMINI_API_KEY가 설정되지 않았습니다. 상단 [API 설정]에서 Gemini 키를 입력해 주세요.');
+      if (resp.status === 504) {
+        throw new Error('서버 AI 분석 시간이 초과되었습니다. PDF 페이지가 많다면 핵심 페이지만 캡처해 다시 시도해 주세요.');
+      }
+      throw new Error(errData.message || `AI 서버 응답 오류 (HTTP ${resp.status}). 상단 [API 설정]에서 Gemini 키를 입력하거나 잠시 후 다시 시도해 주세요.`);
     }
     const data = await resp.json();
     return { text: data.text, via: 'server_proxy', model: data.model || '' };
@@ -294,12 +408,13 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
       err.name = 'UserCancelledError';
       throw err;
     }
-    if (e.name === 'AbortError') {
+    if (timedOut || e?.name === 'AbortError' || e?.name === 'TimeoutError') {
       throw new Error('AI 분석 시간이 초과되었습니다. PDF 용량이 크다면 핵심 페이지만 캡처해 다시 시도해 주세요.');
     }
+    const msg = String(e?.message || e || '');
     throw new Error(
-      e.message.includes('GEMINI_API_KEY') || e.message.includes('Gemini')
-        ? e.message
+      msg.includes('GEMINI_API_KEY') || msg.includes('Gemini') || msg.includes('시간이 초과') || msg.includes('HTTP')
+        ? msg
         : 'AI 서버 프록시를 사용할 수 없습니다. 상단 [API 설정]에서 본인의 Gemini API 키를 입력하면 브라우저에서 바로 AI 분석이 동작합니다.'
     );
   } finally {
@@ -349,7 +464,7 @@ ${LISTING_SCHEMA_GUIDE}
 매물 텍스트:
 ${rawText}`;
 
-  const res = await callGemini({ prompt, clientApiKey });
+  const res = await callGemini({ prompt, clientApiKey, expectJson: true, fastMode: true });
   const parsed = extractJsonObject(res.text);
   return { parsed, via: res.via };
 }
@@ -382,6 +497,8 @@ ${LISTING_SCHEMA_GUIDE}`;
     prompt,
     inlineData: { data: base64Data, mimeType },
     clientApiKey,
+    expectJson: true,
+    fastMode: true,
     signal: options.signal || null,
   });
   const parsed = extractJsonObject(res.text);
@@ -415,6 +532,8 @@ Google 검색을 통해 아래 주소에 위치한 실제 건물(아파트, 오�
     prompt,
     clientApiKey,
     useGoogleSearch: true,
+    expectJson: true,
+    fastMode: true,
   });
   const parsed = extractJsonObject(res.text);
   return { parsed, via: res.via };
@@ -454,6 +573,8 @@ export async function analyzeBlueprintWithGemini(base64Data, mimeType, clientApi
     prompt,
     inlineData: { data: base64Data, mimeType },
     clientApiKey,
+    expectJson: true,
+    fastMode: true,
   });
   const parsed = extractJsonObject(res.text);
   return { parsed, via: res.via };
