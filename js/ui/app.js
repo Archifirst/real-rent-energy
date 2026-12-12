@@ -17,8 +17,10 @@ import {
   LIFESTYLE_PRESETS,
   SAMPLE_LISTINGS,
   SPACE_TYPES,
+  STORAGE_BOILER_TEMP_PROFILES,
   calculateWaterAndHotWater,
   getAppliancePresetsForArea,
+  getDefaultStorageBoilerConfig,
   getDefaultWaterUsage,
   getRecommendedCoolingSystem,
 } from '../data/presets.js';
@@ -89,6 +91,7 @@ const state = {
     SAMPLE_LISTINGS[0].data.spaceType
   ),
   waterUsageCustomized: false,
+  storageBoiler: getDefaultStorageBoilerConfig(),
   coolingSystemCustomized: false,
   coolingAutoReason: getRecommendedCoolingSystem(
     SAMPLE_LISTINGS[0].data.spaceType,
@@ -267,6 +270,9 @@ function syncFormFromState() {
 
   $('heatingSystem').value = state.heatingSystem || 'gas_condensing';
   $('coolingSystem').value = state.coolingSystem || 'inverter_ac';
+  if (!state.storageBoiler) state.storageBoiler = getDefaultStorageBoilerConfig();
+  if ($('storageTempProfile')) $('storageTempProfile').value = state.storageBoiler.tempProfile || 'standard';
+  if ($('storageUseOffPeakMeter')) $('storageUseOffPeakMeter').checked = state.storageBoiler.useOffPeakMeter !== false;
   $('heatingPowerW').value = state.heatingPowerW ?? '';
   $('heatingEfficiency').value = state.heatingEfficiency ?? '';
   $('coolingPowerW').value = state.coolingPowerW ?? '';
@@ -282,6 +288,10 @@ function syncFormFromState() {
   if ($('dishwashMinutes')) $('dishwashMinutes').value = state.waterUsage.dishwashMinutes ?? waterDef.dishwashMinutes;
   if ($('laundryPerWeek')) $('laundryPerWeek').value = state.waterUsage.laundryPerWeek ?? waterDef.laundryPerWeek;
   if ($('extraHotWaterTons')) $('extraHotWaterTons').value = state.waterUsage.extraHotWaterTons ?? 0;
+  if ($('hotWaterRatioPct')) {
+    const wInfo = calculateWaterAndHotWater(state.waterUsage, state.occupants ?? 1, state.spaceType);
+    $('hotWaterRatioPct').value = wInfo.hotWaterRatioPct;
+  }
 
   $('occupancyHoursPerDay').value = state.occupancyHoursPerDay ?? 12;
   $('heatingHoursPerDay').value = state.heatingHoursPerDay ?? 8;
@@ -324,6 +334,10 @@ function applyDefaultWaterUsage({ force = false } = {}) {
   if ($('dishwashMinutes')) $('dishwashMinutes').value = state.waterUsage.dishwashMinutes;
   if ($('laundryPerWeek')) $('laundryPerWeek').value = state.waterUsage.laundryPerWeek;
   if ($('extraHotWaterTons')) $('extraHotWaterTons').value = state.waterUsage.extraHotWaterTons;
+  if ($('hotWaterRatioPct')) {
+    const wInfo = calculateWaterAndHotWater(state.waterUsage, state.occupants ?? 1, state.spaceType);
+    $('hotWaterRatioPct').value = wInfo.hotWaterRatioPct;
+  }
 }
 
 function applySpaceCoolingDefault({ force = false } = {}) {
@@ -429,8 +443,46 @@ function updateFormHelperUI() {
 
   const heatSys = HEATING_SYSTEMS[state.heatingSystem] || HEATING_SYSTEMS.gas_condensing;
   const coolSys = COOLING_SYSTEMS[state.coolingSystem] || COOLING_SYSTEMS.inverter_ac;
-  $('heatingSystemNote').textContent = heatSys.notes || '';
-  $('coolingSystemNote').textContent = coolSys.notes || '';
+  const isStorageBoiler = heatSys.id === 'electric_storage';
+  const maxHeatHours = heatSys.maxHeatingHours || 24;
+  if ($('heatingHoursPerDay')) {
+    $('heatingHoursPerDay').max = String(maxHeatHours);
+    if (Number(state.heatingHoursPerDay) > maxHeatHours) {
+      state.heatingHoursPerDay = maxHeatHours;
+      $('heatingHoursPerDay').value = String(maxHeatHours);
+    }
+  }
+  if ($('hvacHoursLabel')) {
+    $('hvacHoursLabel').textContent = isStorageBoiler
+      ? '심야 축열(최대 10h) / 냉방 가동'
+      : '난방 / 냉방 가동시간';
+  }
+  if ($('storageBoilerPanel')) {
+    $('storageBoilerPanel').hidden = !isStorageBoiler;
+    if (isStorageBoiler) {
+      if (!state.storageBoiler) state.storageBoiler = getDefaultStorageBoilerConfig();
+      const sbProfile = STORAGE_BOILER_TEMP_PROFILES[state.storageBoiler.tempProfile] || STORAGE_BOILER_TEMP_PROFILES.standard;
+      const tankVolL = Math.max(200, Math.min(1200, Math.round((areaM2 * 9.5) / 50) * 50));
+      const tankAreaM2 = 5.54 * Math.pow(tankVolL / 1000, 2 / 3);
+      const tankAgeF = permitYear < 2010 ? 1.18 : permitYear < 2018 ? 1.06 : 0.95;
+      const tankUa = tankAreaM2 * 0.72 * tankAgeF;
+      const janAmb = 0.55 * weather.janTempC + 0.45 * 18;
+      const augAmb = 0.55 * weather.augTempC + 0.45 * 18;
+      const janDailyLoss = (tankUa * Math.max(0, Math.max(35, sbProfile.monthlySetTempC[0] - 9) - janAmb) * 24) / 1000;
+      const augDailyLoss = (tankUa * Math.max(0, Math.max(35, sbProfile.monthlySetTempC[7] - 4) - augAmb) * 24) / 1000;
+      const janCoolC = (janDailyLoss / ((tankVolL / 1000) * 1.163)).toFixed(1);
+      const augCoolC = (augDailyLoss / ((tankVolL / 1000) * 1.163)).toFixed(1);
+      if ($('storageTankBadge')) $('storageTankBadge').textContent = `추정 축열조 ${tankVolL}L · 최대 ${maxHeatHours}h`;
+      if ($('storagePhysicsStrip')) {
+        $('storagePhysicsStrip').innerHTML = `
+          <span>물 식는 속도: 겨울 <strong>약 ${janCoolC}°C/일</strong> · 여름 <strong>약 ${augCoolC}°C/일</strong></span>
+          <span>1월 방열손실 약 <strong>${Math.round((janDailyLoss * 31) / heatSys.efficiency)}kWh</strong> · 8월 약 <strong>${Math.round((augDailyLoss * 31) / heatSys.efficiency)}kWh</strong></span>
+        `;
+      }
+    }
+  }
+  if ($('heatingSystemNote')) $('heatingSystemNote').textContent = heatSys.notes || '';
+  if ($('coolingSystemNote')) $('coolingSystemNote').textContent = coolSys.notes || '';
   if ($('coolingAutoTag')) {
     if (state.coolingSystemCustomized) {
       $('coolingAutoTag').textContent = '직접 선택';
@@ -440,13 +492,16 @@ function updateFormHelperUI() {
       $('coolingAutoTag').className = 'auto-tag verified';
     }
   }
+  const estHeatW = Math.max(heatSys.minPowerW || 0, Math.round(areaM2 * heatSys.capacityWPerM2));
   $('heatPowerEstTag').textContent =
-    state.heatingPowerW > 0 ? '직접 입력' : `추정 ${Math.round(areaM2 * heatSys.capacityWPerM2).toLocaleString()}W`;
+    state.heatingPowerW > 0 ? '직접 입력' : `추정 ${estHeatW.toLocaleString()}W`;
   $('coolPowerEstTag').textContent =
     state.coolingPowerW > 0 ? '직접 입력' : `추정 ${Math.round(areaM2 * coolSys.capacityWPerM2).toLocaleString()}W`;
 
   $('occupancyHoursVal').textContent = `${state.occupancyHoursPerDay}시간`;
-  $('hvacHoursVal').textContent = `난방 ${state.heatingHoursPerDay}h · 냉방 ${state.coolingHoursPerDay}h`;
+  $('hvacHoursVal').textContent = isStorageBoiler
+    ? `심야축열 ${state.heatingHoursPerDay}h/10h · 냉방 ${state.coolingHoursPerDay}h`
+    : `난방 ${state.heatingHoursPerDay}h · 냉방 ${state.coolingHoursPerDay}h`;
   $('heatingTempVal').textContent = `${state.heatingTempC}°C`;
   $('coolingTempVal').textContent = `${state.coolingTempC}°C`;
 
@@ -466,32 +521,62 @@ function updateFormHelperUI() {
   }
   if ($('waterPresetDesc')) {
     $('waterPresetDesc').textContent = state.waterUsageCustomized
-      ? '직접 입력한 생활 물·급탕 패턴이 수도요금과 보일러 연료비에 반영 중입니다.'
-      : `거주 인원 ${state.occupants ?? 1}명 표준(샤워·설거지·세탁)이 자동 적용되었습니다.`;
+      ? '직접 입력한 생활 물·급탕 패턴과 냉온수 비율이 수도요금·보일러 연료비에 반영 중입니다.'
+      : `거주 인원 ${state.occupants ?? 1}명 표준(샤워·설거지·세탁 · 온수 ${waterInfo.autoHotWaterRatioPct}%)이 자동 적용되었습니다.`;
   }
+  if ($('hotWaterRatioPct')) {
+    $('hotWaterRatioPct').value = waterInfo.hotWaterRatioPct;
+  }
+  if ($('waterRatioModeTag')) {
+    $('waterRatioModeTag').textContent = waterInfo.isCustomHotRatio ? '직접 조절' : '기본 자동';
+    $('waterRatioModeTag').className = waterInfo.isCustomHotRatio ? 'auto-tag' : 'auto-tag verified';
+  }
+  if ($('waterRatioVal')) {
+    $('waterRatioVal').textContent = `온수 ${waterInfo.hotWaterRatioPct}% (${waterInfo.hotWaterTons.toFixed(1)}톤) · 냉수 ${waterInfo.coldWaterRatioPct}% (${waterInfo.coldWaterTons.toFixed(1)}톤)`;
+  }
+  if ($('waterRatioHotBar')) $('waterRatioHotBar').style.width = `${waterInfo.hotWaterRatioPct}%`;
+  if ($('waterRatioColdBar')) $('waterRatioColdBar').style.width = `${waterInfo.coldWaterRatioPct}%`;
+  document.querySelectorAll('[data-hot-ratio]').forEach((btn) => {
+    const key = btn.dataset.hotRatio;
+    const isActive =
+      key === 'auto'
+        ? !waterInfo.isCustomHotRatio
+        : waterInfo.isCustomHotRatio && Number(key) === waterInfo.hotWaterRatioPct;
+    btn.classList.toggle('active', isActive);
+  });
   if ($('waterSummaryTons')) {
-    $('waterSummaryTons').textContent = `총 ${waterInfo.totalWaterTons.toFixed(1)}톤 (급탕 ${waterInfo.hotWaterTons.toFixed(1)}톤)`;
+    $('waterSummaryTons').textContent = `총 ${waterInfo.totalWaterTons.toFixed(1)}톤 (온수 ${waterInfo.hotWaterTons.toFixed(1)}톤 · 냉수 ${waterInfo.coldWaterTons.toFixed(1)}톤)`;
   }
   if ($('waterSummaryDetail')) {
-    $('waterSummaryDetail').textContent = `화장실·세면 기본수 ${waterInfo.baseDomesticTons.toFixed(1)}톤 포함 · 급탕은 보일러 연료비에 자동 반영`;
+    $('waterSummaryDetail').textContent = `화장실·세면 기본수 ${waterInfo.baseDomesticTons.toFixed(1)}톤 포함 · 온수 ${waterInfo.hotWaterRatioPct}%가 보일러 연료비에 반영`;
   }
   if ($('waterSummaryCost')) {
     const avgGroundC = weather.groundTempC.reduce((a, b) => a + b, 0) / weather.groundTempC.length;
-    const avgDhwThermalKwh = waterInfo.hotWaterTons * 1.163 * Math.max(10, 40 - avgGroundC) * 1.12;
+    const dhwPipe = isStorageBoiler ? 1.04 : 1.12;
+    const avgDhwThermalKwh = waterInfo.hotWaterTons * 1.163 * Math.max(10, 40 - avgGroundC) * dhwPipe;
     const eff = state.heatingEfficiency > 0 ? Number(state.heatingEfficiency) : heatSys.efficiency;
-    const avgDhwFuelKwh = avgDhwThermalKwh / (heatSys.fuel === 'gas' || heatSys.fuel === 'district' ? eff : 0.92);
+    const avgDhwFuelKwh =
+      avgDhwThermalKwh / (heatSys.fuel === 'gas' || heatSys.fuel === 'district' || isStorageBoiler ? eff : 0.92);
+    const useOffPeak = isStorageBoiler && state.storageBoiler?.useOffPeakMeter !== false;
     const estDhwWon =
-      heatSys.fuel === 'gas'
-        ? calcCityGasBill(avgDhwFuelKwh, weather.climateZone).totalWon
-        : heatSys.fuel === 'district'
-          ? calcDistrictHeatingBill(avgDhwFuelKwh, areaM2).totalWon
-          : Math.round(avgDhwFuelKwh * (space.isCommercial ? 145 : 175));
+      avgDhwFuelKwh <= 0
+        ? 0
+        : heatSys.fuel === 'gas'
+          ? calcCityGasBill(avgDhwFuelKwh, weather.climateZone).totalWon
+          : heatSys.fuel === 'district'
+            ? calcDistrictHeatingBill(avgDhwFuelKwh, areaM2).totalWon
+            : useOffPeak
+              ? Math.round(avgDhwFuelKwh * 116) // 심야전력(갑) 연평균 세후 단가(약 116원/kWh)
+              : Math.round(avgDhwFuelKwh * (space.isCommercial ? 145 : 175));
     const waterWonText = state.includeWaterInMgmt
       ? '수도 관리비 포함(0원)'
       : `수도 약 ${formatWon(calcWaterBill(waterInfo.totalWaterTons).totalWon)}`;
-    const dhwWonText = state.includeGasInMgmt && heatSys.fuel !== 'electric'
-      ? '급탕 관리비 포함'
-      : `급탕 보일러 월 약 ${formatWon(estDhwWon)}`;
+    const dhwWonText =
+      state.includeGasInMgmt && heatSys.fuel !== 'electric'
+        ? '급탕 관리비 포함'
+        : useOffPeak
+          ? `심야 급탕 월 약 ${formatWon(estDhwWon)}`
+          : `급탕 보일러 월 약 ${formatWon(estDhwWon)}`;
     $('waterSummaryCost').textContent = `${waterWonText} · ${dhwWonText}`;
   }
 
@@ -635,9 +720,17 @@ function renderMonthDetailStrip(b) {
   const alertHtml = b.isProgressiveAlert
     ? `<strong style="color:#c94e3b;">[${b.electricTierLabel}]</strong>`
     : `<span style="color:#276e4b;">[${b.electricTierLabel}]</span>`;
+  const elecDetail =
+    b.offPeakElectricWon > 0
+      ? `일반전기 ${formatWon(b.generalElectricWon)} + 심야전기 ${formatWon(b.offPeakElectricWon)} ${alertHtml}`
+      : `전기 ${formatWon(b.electricWon)} ${alertHtml}`;
+  const tankExtra =
+    b.tankSetTempC !== null && b.tankSetTempC !== undefined
+      ? ` · 축열 ${b.tankSetTempC}°C (식음 ${b.coolingRateCPerDay}°C/일)`
+      : '';
   $('monthDetailStrip').innerHTML = `
-    <span><strong>${b.label}</strong> (${b.outdoorTempC}°C) · 실질 <strong>${formatWon(b.realMonthlyTotalWon)}</strong></span>
-    <span>전기 ${formatWon(b.electricWon)} ${alertHtml} · 가스 ${formatWon(b.gasWon)} · 수도 ${formatWon(b.waterWon)}</span>
+    <span><strong>${b.label}</strong> (${b.outdoorTempC}°C) · 실질 <strong>${formatWon(b.realMonthlyTotalWon)}</strong>${tankExtra}</span>
+    <span>${elecDetail} · 가스 ${formatWon(b.gasWon)} · 수도 ${formatWon(b.waterWon)}</span>
   `;
 }
 
@@ -651,7 +744,7 @@ function saveCurrentToHistory({ forceNew = false } = {}) {
   const s = latestResult.cost.summary;
   const floorLabel = FLOOR_POSITIONS[state.floorPosition]?.shortLabel || '';
   const name = (state.propertyName || state.address || '이름 없는 매물').trim();
-  const signature = `${name}|${s.monthlyRent}|${latestResult.sim.envelope.areaM2}|${state.floorPosition}|${state.permitYear}`;
+  const signature = `${name}|${s.monthlyRent}|${latestResult.sim.envelope.areaM2}|${state.floorPosition}|${state.permitYear}|${state.heatingSystem}|${state.weatherStation}`;
 
   const entry = {
     id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1339,7 +1432,7 @@ function bindEvents() {
     ['exposedWallCount', 'number'],
     ['orientation', 'string'],
     ['glazingType', 'string'],
-    ['heatingSystem', 'string'],
+    ['heatingSystem', 'heatingSystem'],
     ['coolingSystem', 'coolingSystem'],
     ['heatingPowerW', 'nullableNumber'],
     ['heatingEfficiency', 'nullableNumber'],
@@ -1419,6 +1512,20 @@ function bindEvents() {
         if (!state.coolingSystemCustomized) {
           applySpaceCoolingDefault({ force: false });
         }
+      } else if (type === 'heatingSystem') {
+        state.heatingSystem = el.value;
+        const hs = HEATING_SYSTEMS[el.value];
+        if (hs?.id === 'electric_storage') {
+          if (!state.storageBoiler) state.storageBoiler = getDefaultStorageBoilerConfig();
+          // 축열식 전기보일러 선택 시 심야 최대 시간(10시간)으로 자동 맞춤
+          state.heatingHoursPerDay = Math.min(10, Math.max(8, Number(state.heatingHoursPerDay) || 10));
+          if ($('heatingHoursPerDay')) {
+            $('heatingHoursPerDay').max = '10';
+            $('heatingHoursPerDay').value = String(state.heatingHoursPerDay);
+          }
+        } else if ($('heatingHoursPerDay')) {
+          $('heatingHoursPerDay').max = '24';
+        }
       } else if (type === 'coolingSystem') {
         state.coolingSystem = el.value;
         state.coolingSystemCustomized = true;
@@ -1492,12 +1599,56 @@ function bindEvents() {
     updateFormHelperUI();
   });
 
+  // 냉온수 비율 슬라이더 및 빠른 선택 프리셋 바인딩
+  $('hotWaterRatioPct')?.addEventListener('input', (e) => {
+    if (!state.waterUsage) {
+      state.waterUsage = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
+    }
+    state.waterUsage.hotWaterRatioPct = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
+    state.waterUsageCustomized = true;
+    state.activeSampleId = null;
+    updateFormHelperUI();
+  });
+
+  document.querySelectorAll('[data-hot-ratio]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!state.waterUsage) {
+        state.waterUsage = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
+      }
+      const key = btn.dataset.hotRatio;
+      if (key === 'auto') {
+        state.waterUsage.hotWaterRatioPct = null;
+      } else {
+        state.waterUsage.hotWaterRatioPct = Math.max(0, Math.min(100, Math.round(Number(key) || 0)));
+        state.waterUsageCustomized = true;
+      }
+      state.activeSampleId = null;
+      updateFormHelperUI();
+    });
+  });
+
+  // 축열식 전기 보일러 설정(계절별 축열온도·심야계량기) 바인딩
+  $('storageTempProfile')?.addEventListener('change', (e) => {
+    if (!state.storageBoiler) state.storageBoiler = getDefaultStorageBoilerConfig();
+    state.storageBoiler.tempProfile = e.target.value;
+    state.activeSampleId = null;
+    updateFormHelperUI();
+  });
+
+  $('storageUseOffPeakMeter')?.addEventListener('change', (e) => {
+    if (!state.storageBoiler) state.storageBoiler = getDefaultStorageBoilerConfig();
+    state.storageBoiler.useOffPeakMeter = e.target.checked;
+    state.activeSampleId = null;
+    updateFormHelperUI();
+  });
+
   $('lifestylePreset').addEventListener('change', (e) => {
     const p = LIFESTYLE_PRESETS[e.target.value];
     if (!p) return;
     state.lifestylePreset = p.id;
     state.occupancyHoursPerDay = p.occupancyHoursPerDay;
-    state.heatingHoursPerDay = p.heatingHoursPerDay;
+    const maxH = HEATING_SYSTEMS[state.heatingSystem]?.maxHeatingHours || 24;
+    state.heatingHoursPerDay = Math.min(maxH, p.heatingHoursPerDay);
     state.coolingHoursPerDay = p.coolingHoursPerDay;
     state.heatingTempC = p.heatingTempC;
     state.coolingTempC = p.coolingTempC;
@@ -1638,7 +1789,12 @@ function bindEvents() {
     if (loadBtn) {
       const item = savedHistory[Number(loadBtn.dataset.loadHistory)];
       if (item && item.snapshotState) {
-        Object.assign(state, JSON.parse(JSON.stringify(item.snapshotState)));
+        const snap = JSON.parse(JSON.stringify(item.snapshotState));
+        // 구버전 기록 호환: 신규 필드 누락 시 안전 기본값 보정
+        if (!snap.waterUsage) snap.waterUsage = getDefaultWaterUsage(snap.occupants ?? 1, snap.spaceType);
+        if (!snap.storageBoiler) snap.storageBoiler = getDefaultStorageBoilerConfig();
+        if (snap.includeInternetInMgmt === undefined) snap.includeInternetInMgmt = false;
+        Object.assign(state, snap);
         syncFormFromState();
         updateFormHelperUI();
         goToStep(2);

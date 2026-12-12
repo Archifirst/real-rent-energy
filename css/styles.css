@@ -246,7 +246,8 @@ body {
 .piloti-panel[hidden],
 .screenshot-preview-wrap[hidden],
 .ai-report-box[hidden],
-.auto-tag[hidden] {
+.auto-tag[hidden],
+#storageBoilerPanel[hidden] {
   display: none !important;
 }
 
@@ -1058,6 +1059,155 @@ details.expert-box[open] > summary::after {
 .water-usage-card .input-unit {
   right: 8px;
   font-size: 0.7rem;
+}
+
+.water-ratio-box {
+  margin-top: 10px;
+  padding: 12px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.water-ratio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.water-ratio-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.water-ratio-bar {
+  display: flex;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #dfeae7;
+}
+
+.water-ratio-bar-hot {
+  background: linear-gradient(90deg, #d95f4b 0%, #e48e58 100%);
+  transition: width 0.16s ease;
+}
+
+.water-ratio-bar-cold {
+  background: linear-gradient(90deg, #567c83 0%, #3aaea9 100%);
+  transition: width 0.16s ease;
+}
+
+.water-ratio-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.water-ratio-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ratio-pill-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.14s ease;
+}
+
+.ratio-pill-btn:hover {
+  border-color: var(--palette-teal);
+  color: var(--accent-hover);
+  background: var(--accent-soft);
+}
+
+.ratio-pill-btn.active {
+  background: var(--palette-slate);
+  border-color: var(--palette-slate);
+  color: #ffffff;
+}
+
+/* Storage Electric Boiler Panel (Off-Peak 10h, Seasonal Temp, Standby Cooling Loss) */
+.storage-boiler-box {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #edf7f6 0%, #f6fae9 100%);
+  border: 1px solid var(--accent-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.storage-boiler-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.storage-boiler-title {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--brand-deep);
+}
+
+.storage-boiler-grid {
+  margin-top: 4px;
+  align-items: end;
+}
+
+.field label.storage-meter-check,
+.storage-meter-check {
+  width: 100%;
+  min-height: 43px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+  justify-content: flex-start;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.storage-meter-check:hover {
+  border-color: var(--palette-slate);
+}
+
+.storage-physics-strip {
+  margin-top: 2px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--border);
+  font-size: 0.77rem;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .appliance-card {

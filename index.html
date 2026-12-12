@@ -495,7 +495,6 @@
               <option value="electric_panel">전기판넬 / 전기필름</option>
               <option value="ehp_heatpump">EHP (히트펌프 냉난방기)</option>
             </select>
-            <span class="help-text" id="heatingSystemNote"></span>
           </div>
 
           <div class="field">
@@ -510,7 +509,6 @@
               <option value="pac_commercial">PAC 업소용 스탠드</option>
               <option value="none">에어컨 없음 (선풍기)</option>
             </select>
-            <span class="help-text" id="coolingSystemNote"></span>
           </div>
 
           <div class="field">
@@ -530,6 +528,37 @@
               <span class="input-unit">명</span>
             </div>
           </div>
+
+          <!-- 축열식 전기 보일러 전용 심야전력·계절별 설정온도·방열손실 패널 -->
+          <div class="field full" id="storageBoilerPanel" hidden>
+            <div class="storage-boiler-box">
+              <div class="storage-boiler-head">
+                <strong class="storage-boiler-title">축열식 전기 보일러 심야 운전 설정</strong>
+                <span class="auto-tag verified" id="storageTankBadge">축열조 250L · 최대 10h</span>
+              </div>
+
+              <div class="form-grid storage-boiler-grid">
+                <div class="field">
+                  <label for="storageTempProfile">계절별 보일러 축열 설정온도</label>
+                  <select id="storageTempProfile">
+                    <option value="standard" selected>표준 평균 (겨울 85°C · 환절기 65~75°C · 여름 55°C)</option>
+                    <option value="eco">절약 세팅 (겨울 75°C · 환절기 58~65°C · 여름 50°C)</option>
+                    <option value="high">고온·여유 (겨울 90°C · 환절기 70~80°C · 여름 60°C)</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="storageUseOffPeakMeter">요금 계량 방식</label>
+                  <label class="check-item storage-meter-check">
+                    <input type="checkbox" id="storageUseOffPeakMeter" checked />
+                    <span>한전 심야전력(갑) 전용 계량기 적용</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="storage-physics-strip tabular" id="storagePhysicsStrip"></div>
+            </div>
+          </div>
         </div>
 
         <div class="form-grid" style="margin-top:14px;">
@@ -538,7 +567,7 @@
             <input type="range" id="occupancyHoursPerDay" min="2" max="24" step="1" />
           </div>
           <div class="range-wrap">
-            <div class="range-header"><span>난방 / 냉방 가동시간</span><span class="range-value tabular" id="hvacHoursVal">난방 8h · 냉방 6h</span></div>
+            <div class="range-header"><span id="hvacHoursLabel">난방 / 냉방 가동시간</span><span class="range-value tabular" id="hvacHoursVal">난방 8h · 냉방 6h</span></div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
               <input type="range" id="heatingHoursPerDay" min="0" max="24" step="1" aria-label="겨울 난방 가동시간" />
               <input type="range" id="coolingHoursPerDay" min="0" max="24" step="1" aria-label="여름 냉방 가동시간" />
@@ -620,6 +649,36 @@
                   <input type="number" class="input tabular" id="extraHotWaterTons" min="0" max="30" step="0.5" aria-label="월 추가 급탕량(톤)" />
                   <span class="input-unit">톤/월</span>
                 </div>
+              </div>
+            </div>
+
+            <!-- 냉온수 비율 조절 (미선택 시 사용 패턴 기반 기본 비율 자동 적용) -->
+            <div class="water-ratio-box" id="waterRatioBox">
+              <div class="water-ratio-head">
+                <div class="water-ratio-title-wrap">
+                  <strong class="water-card-title">냉온수 비율</strong>
+                  <span class="auto-tag verified" id="waterRatioModeTag">기본 자동</span>
+                </div>
+                <span class="range-value tabular" id="waterRatioVal">온수 64% · 냉수 36%</span>
+              </div>
+
+              <div class="water-ratio-bar" aria-hidden="true">
+                <div class="water-ratio-bar-hot" id="waterRatioHotBar" style="width:64%"></div>
+                <div class="water-ratio-bar-cold" id="waterRatioColdBar" style="width:36%"></div>
+              </div>
+
+              <input type="range" id="hotWaterRatioPct" min="0" max="100" step="5" value="64" aria-label="전체 수도 사용량 중 온수(급탕) 비율" />
+
+              <div class="water-ratio-footer">
+                <span class="help-text">냉수 위주 (0%)</span>
+                <div class="water-ratio-presets" role="group" aria-label="냉온수 비율 빠른 선택">
+                  <button type="button" class="ratio-pill-btn active" data-hot-ratio="auto">기본 자동</button>
+                  <button type="button" class="ratio-pill-btn" data-hot-ratio="30">냉수 위주 30%</button>
+                  <button type="button" class="ratio-pill-btn" data-hot-ratio="50">반반 50%</button>
+                  <button type="button" class="ratio-pill-btn" data-hot-ratio="65">표준 65%</button>
+                  <button type="button" class="ratio-pill-btn" data-hot-ratio="85">온수 위주 85%</button>
+                </div>
+                <span class="help-text">온수 100%</span>
               </div>
             </div>
 
