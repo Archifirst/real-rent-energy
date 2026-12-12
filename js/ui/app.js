@@ -56,6 +56,8 @@ const state = {
 };
 
 let latestResult = null;
+let hasAnalyzed = false;
+let isResultStale = false;
 let savedComparisons = loadSavedComparisons();
 
 const $ = (id) => document.getElementById(id);
@@ -193,56 +195,110 @@ function renderApplianceList() {
 }
 
 /**
- * 핵심 재계산 및 전체 UI 갱신 파이프라인
+ * 입력 폼 보조 라벨·단면도 팝업·추정치 뱃지 갱신 (분석 결과는 확인 버튼 클릭 시에만 갱신)
  */
-function recalculateAndRender() {
-  const sim = runBuildingEnergySimulation(state);
-  const cost = calculateRealRentCosts(state, sim);
-  const uncertainty = evaluateUncertainty(state, sim, cost);
-  const recs = generateRecommendations(state, sim, cost);
+function updateFormHelperUI() {
+  const space = SPACE_TYPES[state.spaceType] || SPACE_TYPES.studio;
+  const areaM2 = Math.max(6, Math.min(500, Number(state.areaM2) || space.defaultAreaM2));
+  const ceilingHeightM = Math.max(2.0, Math.min(5.5, Number(state.ceilingHeightM) || space.ceilingHeightM));
+  const permitYear = Number(state.permitYear) || 2012;
+  const exposedWallCount = Math.max(
+    1,
+    Math.min(4, state.floorPosition === 'rooftop' ? Math.max(state.exposedWallCount || 4, 3) : (state.exposedWallCount || 2))
+  );
 
-  latestResult = { sim, cost, uncertainty, recs };
-
-  // 1. 폼 보조 라벨 업데이트
-  const pyeong = (sim.envelope.areaM2 / 3.3058).toFixed(1);
+  const pyeong = (areaM2 / 3.3058).toFixed(1);
   $('pyeongBadge').textContent = `약 ${pyeong}평`;
-  $('codeEraBadge').textContent = sim.envelope.eraLabel.split('(')[0].trim();
+  const codeU = lookupCodeUValues(permitYear, state.climateZone, space.isCommercial);
+  $('codeEraBadge').textContent = codeU.eraLabel.split('(')[0].trim();
 
   const floorMeta = FLOOR_POSITIONS[state.floorPosition] || FLOOR_POSITIONS.middle_floor;
+  const pilotiPct = floorMeta.pilotiSupported ? Math.max(0, Math.min(100, Number(state.pilotiRatioPct) || 0)) : 0;
+  const pilotiArea = Number(((areaM2 * pilotiPct) / 100).toFixed(1));
   $('floorPositionDesc').textContent = floorMeta.description;
   $('pilotiPanel').hidden = !floorMeta.pilotiSupported;
-  $('pilotiRatioText').textContent = `${sim.envelope.pilotiRatioPct}% (${sim.envelope.pilotiExposedAreaM2}㎡ 외기 노출)`;
-  $('buildingSectionContainer').innerHTML = renderBuildingSectionSvg(state.floorPosition, sim.envelope.pilotiRatioPct);
+  $('pilotiRatioText').textContent = `${pilotiPct}% (${pilotiArea}㎡ 외기 노출)`;
+  $('buildingSectionContainer').innerHTML = renderBuildingSectionSvg(state.floorPosition, pilotiPct);
   if ($('sectionPopupDesc')) {
     $('sectionPopupDesc').textContent = `${floorMeta.label} — ${floorMeta.description}`;
   }
 
   // 창호 자동 추정 안내
   const autoWin = estimateWindowAreasByOrientation(
-    sim.envelope.areaM2,
-    sim.envelope.ceilingHeightM,
-    sim.envelope.exposedWallCount,
+    areaM2,
+    ceilingHeightM,
+    exposedWallCount,
     state.orientation,
     state.spaceType
   );
+  const customTotalWin =
+    (Number(state.windowAreas?.N) || 0) +
+    (Number(state.windowAreas?.E) || 0) +
+    (Number(state.windowAreas?.S) || 0) +
+    (Number(state.windowAreas?.W) || 0);
   $('windowAutoSummary').textContent = state.customWindowsEnabled
-    ? `직접 입력 총 창면적: ${sim.envelope.totalWindowArea}㎡ (외벽 대비 창면적비 ${Math.round((sim.envelope.totalWindowArea / autoWin.grossWallArea) * 100)}%)`
+    ? `직접 입력 총 창면적: ${customTotalWin.toFixed(1)}㎡ (외벽 대비 창면적비 ${Math.round((customTotalWin / autoWin.grossWallArea) * 100)}%)`
     : `자동 추정 창면적: 총 ${autoWin.total}㎡ (남 ${autoWin.S} / 동 ${autoWin.E} / 서 ${autoWin.W} / 북 ${autoWin.N}㎡)`;
 
   // 설비 보조 설명 및 추정 태그
-  $('heatingSystemNote').textContent = HEATING_SYSTEMS[state.heatingSystem]?.notes || '';
-  $('coolingSystemNote').textContent = COOLING_SYSTEMS[state.coolingSystem]?.notes || '';
-  $('heatPowerEstTag').textContent = sim.equipment.heatingPowerEstimated
-    ? `추정 ${sim.equipment.heatingCapacityW.toLocaleString()}W`
-    : '직접 입력';
-  $('coolPowerEstTag').textContent = sim.equipment.coolingPowerEstimated
-    ? `추정 ${sim.equipment.coolingCapacityW.toLocaleString()}W`
-    : '직접 입력';
+  const heatSys = HEATING_SYSTEMS[state.heatingSystem] || HEATING_SYSTEMS.gas_condensing;
+  const coolSys = COOLING_SYSTEMS[state.coolingSystem] || COOLING_SYSTEMS.inverter_ac;
+  $('heatingSystemNote').textContent = heatSys.notes || '';
+  $('coolingSystemNote').textContent = coolSys.notes || '';
+  $('heatPowerEstTag').textContent =
+    state.heatingPowerW > 0 ? '직접 입력' : `추정 ${Math.round(areaM2 * heatSys.capacityWPerM2).toLocaleString()}W`;
+  $('coolPowerEstTag').textContent =
+    state.coolingPowerW > 0 ? '직접 입력' : `추정 ${Math.round(areaM2 * coolSys.capacityWPerM2).toLocaleString()}W`;
 
   $('occupancyHoursVal').textContent = `${state.occupancyHoursPerDay}시간/일`;
   $('hvacHoursVal').textContent = `난방 ${state.heatingHoursPerDay}h · 냉방 ${state.coolingHoursPerDay}h`;
   $('heatingTempVal').textContent = `${state.heatingTempC}°C`;
   $('coolingTempVal').textContent = `${state.coolingTempC}°C`;
+
+  const estMonthlyAppKwh = Math.round(
+    (state.appliances || [])
+      .filter((a) => a.enabled)
+      .reduce((acc, a) => acc + ((Number(a.watts) || 0) * (Number(a.hoursPerDay) || 0) * 30) / 1000, 0)
+  );
+  $('applianceSummaryKwh').textContent = `월평균 약 ${estMonthlyAppKwh}kWh`;
+
+  // 이미 결과를 본 상태에서 입력이 바뀌면 '다시 분석하기' 안내 표시
+  if (hasAnalyzed && isResultStale) {
+    $('staleResultBanner').hidden = false;
+    $('btnRunAnalysis').textContent = '변경된 내용 확인 · 다시 분석하기';
+    $('mobileStickyLabel').textContent = '조건 변경됨 · 재분석 필요';
+    $('btnScrollToResult').textContent = '다시 분석하기';
+  }
+}
+
+function onInputChanged() {
+  if (hasAnalyzed) {
+    isResultStale = true;
+  }
+  updateFormHelperUI();
+}
+
+/**
+ * 확인 버튼 클릭 시 실행되는 핵심 시뮬레이션 및 결과 대시보드 렌더링
+ */
+function runAnalysisAndReveal({ scrollToResult = true } = {}) {
+  updateFormHelperUI();
+
+  const sim = runBuildingEnergySimulation(state);
+  const cost = calculateRealRentCosts(state, sim);
+  const uncertainty = evaluateUncertainty(state, sim, cost);
+  const recs = generateRecommendations(state, sim, cost);
+
+  latestResult = { sim, cost, uncertainty, recs };
+  hasAnalyzed = true;
+  isResultStale = false;
+
+  $('resultPlaceholderCard').hidden = true;
+  $('resultDashboardContent').hidden = false;
+  $('staleResultBanner').hidden = true;
+  $('btnRunAnalysis').textContent = '입력 내용 확인 · 다시 분석하기';
+  $('mobileStickyLabel').textContent = '연평균 실질 월 부담액';
+  $('btnScrollToResult').textContent = '분석 결과 보기 ↑';
   $('applianceSummaryKwh').textContent = `월평균 약 ${Math.round(sim.annual.applianceKwh / 12)}kWh`;
 
   // 2. 히어로 카드 갱신
@@ -344,6 +400,10 @@ function recalculateAndRender() {
 
   // 6. TAB 4: 매물 비교함 갱신
   renderCompareTab();
+
+  if (scrollToResult) {
+    $('heroSummaryCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 function renderMonthDetailStrip(b) {
@@ -396,7 +456,9 @@ function renderCompareTab() {
 }
 
 function saveCurrentToCompare() {
-  if (!latestResult) return;
+  if (!latestResult || isResultStale) {
+    runAnalysisAndReveal({ scrollToResult: false });
+  }
   const s = latestResult.cost.summary;
   const floorLabel = FLOOR_POSITIONS[state.floorPosition]?.shortLabel || '';
   const entry = {
@@ -445,7 +507,7 @@ function applyExtractedFields(extracted = {}) {
   }
   state.activeSampleId = null;
   syncFormFromState();
-  recalculateAndRender();
+  onInputChanged();
 }
 
 function openModal(id) {
@@ -490,8 +552,8 @@ function bindEvents() {
       enabled: sample.data.floorPosition === 'semi_basement' && a.id === 'dehumidifier' ? true : a.enabled,
     }));
     syncFormFromState();
-    recalculateAndRender();
-    setBanner('importStatus', `샘플 매물 "${sample.title}"을 불러왔습니다. 자유롭게 조건을 바꿔보세요.`, 'success');
+    onInputChanged();
+    setBanner('importStatus', `샘플 매물 "${sample.title}"을 불러왔습니다. 조건을 확인한 뒤 [실질 월세 분석하기] 버튼을 눌러 결과를 확인하세요.`, 'success');
   });
 
   // URL 입력 시 플랫폼 즉시 감지
@@ -610,7 +672,7 @@ function bindEvents() {
           };
         }
         syncFormFromState();
-        recalculateAndRender();
+        onInputChanged();
         setBanner('blueprintStatus', `도면 판독 완료 (도면 실측값 최우선 반영): ${parsed.summary || '단열·평면 정보 적용됨'}`, 'success');
       } catch (err) {
         setBanner(
@@ -648,7 +710,7 @@ function bindEvents() {
       if (res.inferredZone) state.climateZone = res.inferredZone;
       state.ledgerVerified = true;
       syncFormFromState();
-      recalculateAndRender();
+      onInputChanged();
       setBanner(
         'ledgerStatus',
         `${res.message} · 사용승인일 ${res.record.useAprDay || '-'} · 구조: ${res.record.strctCdNm || '-'} · 지상 ${res.record.grndFlrCnt || '-'}층 / 지하 ${res.record.ugrndFlrCnt || 0}층`,
@@ -662,7 +724,7 @@ function bindEvents() {
       if (res.detectedSigungu && !$('sigunguCd').value) {
         $('sigunguCd').value = res.detectedSigungu.sigunguCd;
       }
-      recalculateAndRender();
+      onInputChanged();
       setBanner('ledgerStatus', res.message, res.ok ? 'warn' : 'error');
     }
   });
@@ -737,7 +799,7 @@ function bindEvents() {
         state[id] = el.value;
       }
       state.activeSampleId = null;
-      recalculateAndRender();
+      onInputChanged();
     });
   }
 
@@ -753,7 +815,7 @@ function bindEvents() {
   for (const id of checkIds) {
     $(id).addEventListener('change', (e) => {
       state[id] = e.target.checked;
-      recalculateAndRender();
+      onInputChanged();
     });
   }
 
@@ -769,7 +831,7 @@ function bindEvents() {
       state.windowAreas[dir] = Math.max(0, Number(e.target.value) || 0);
       state.customWindowsEnabled = true;
       $('customWindowsEnabled').checked = true;
-      recalculateAndRender();
+      onInputChanged();
     });
   }
 
@@ -787,7 +849,7 @@ function bindEvents() {
         state.blueprintUValues[key] = val;
         state.blueprintOverrideEnabled = true;
         $('blueprintOverrideEnabled').checked = true;
-        recalculateAndRender();
+        onInputChanged();
       }
     });
   }
@@ -803,7 +865,7 @@ function bindEvents() {
     state.heatingTempC = p.heatingTempC;
     state.coolingTempC = p.coolingTempC;
     syncFormFromState();
-    recalculateAndRender();
+    onInputChanged();
   });
 
   // 가전기구 이벤트 위임
@@ -812,7 +874,7 @@ function bindEvents() {
     if (toggleIdx !== undefined) {
       state.appliances[Number(toggleIdx)].enabled = e.target.checked;
       renderApplianceList();
-      recalculateAndRender();
+      onInputChanged();
     }
   });
   $('applianceList').addEventListener('input', (e) => {
@@ -820,10 +882,10 @@ function bindEvents() {
     const hIdx = e.target.dataset.appHours;
     if (wIdx !== undefined) {
       state.appliances[Number(wIdx)].watts = Math.max(0, Number(e.target.value) || 0);
-      recalculateAndRender();
+      onInputChanged();
     } else if (hIdx !== undefined) {
       state.appliances[Number(hIdx)].hoursPerDay = Math.min(24, Math.max(0, Number(e.target.value) || 0));
-      recalculateAndRender();
+      onInputChanged();
     }
   });
 
@@ -844,7 +906,7 @@ function bindEvents() {
     $('newAppWatts').value = '';
     $('newAppHours').value = '';
     renderApplianceList();
-    recalculateAndRender();
+    onInputChanged();
   });
 
   // 대시보드 탭 전환
@@ -942,7 +1004,9 @@ function bindEvents() {
   });
 
   $('btnOpenExport').addEventListener('click', () => {
-    if (!latestResult) return;
+    if (!latestResult || isResultStale) {
+      runAnalysisAndReveal({ scrollToResult: false });
+    }
     $('exportPreview').value = generateEnergyPlusIdfSnippet(state, latestResult.sim);
     openModal('exportModal');
   });
@@ -981,12 +1045,21 @@ function bindEvents() {
     }
   });
 
+  // 분석 실행 확인 버튼들
+  $('btnRunAnalysis').addEventListener('click', () => runAnalysisAndReveal({ scrollToResult: true }));
+  $('btnRunAnalysisFromRight').addEventListener('click', () => runAnalysisAndReveal({ scrollToResult: true }));
+  $('btnReanalyzeStale').addEventListener('click', () => runAnalysisAndReveal({ scrollToResult: false }));
+
   $('btnScrollToResult').addEventListener('click', () => {
-    $('heroSummaryCard').scrollIntoView({ behavior: 'smooth' });
+    if (!hasAnalyzed || isResultStale) {
+      runAnalysisAndReveal({ scrollToResult: true });
+    } else {
+      $('heroSummaryCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   });
 }
 
-// 앱 초기화
+// 앱 초기화 (분석 결과는 사용자가 확인 버튼을 누를 때까지 숨김 유지)
 syncFormFromState();
 bindEvents();
-recalculateAndRender();
+updateFormHelperUI();

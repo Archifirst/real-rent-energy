@@ -502,10 +502,44 @@
           </div>
         </details>
       </section>
+
+      <!-- 분석 실행 확인 바 -->
+      <section class="card analyze-cta-card" aria-label="분석 실행 확인">
+        <div>
+          <h3 class="card-title">모든 조건을 확인하셨나요?</h3>
+          <p class="card-desc">비워둔 항목은 한국 평균값이 자동 적용되며, 추정 오차 범위(±%)와 개선 지침까지 함께 계산됩니다.</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg" id="btnRunAnalysis">입력 내용 확인 · 실질 월세 분석하기</button>
+      </section>
     </div>
 
-    <!-- 우측: 실시간 결과 대시보드 (Sticky) -->
+    <!-- 우측: 결과 대시보드 (확인 클릭 후 표시) -->
     <aside class="result-column" aria-label="실질 월세 분석 결과">
+      <!-- 분석 전 대기 안내 카드 -->
+      <section class="card result-placeholder-card" id="resultPlaceholderCard">
+        <div class="placeholder-icon" aria-hidden="true">實</div>
+        <h2 class="card-title">조건을 확인한 뒤 분석을 실행해 주세요</h2>
+        <p class="card-desc" style="max-width:360px; margin:6px auto 16px;">
+          STEP 1~4의 월세·층 위치(필로티)·창호·설비·가전 내용을 체크하고 아래 <strong>확인 버튼</strong>을 누르면 상세 분석 결과가 나타납니다.
+        </p>
+        <ul class="placeholder-points">
+          <li>1~12월 실질 월세 · 겨울/여름 피크월 · 2026 전기 누진단계</li>
+          <li>ISO 52016 부위별 열손실 분석 · 추정치 오차(±%) 신뢰도</li>
+          <li>맞춤형 절감 액션(월 예상 절감액) · 최대 3개 매물 비교</li>
+        </ul>
+        <button type="button" class="btn btn-primary btn-lg" id="btnRunAnalysisFromRight" style="width:100%; margin-top:16px;">
+          분석 결과 확인하기
+        </button>
+      </section>
+
+      <!-- 실제 분석 결과 래퍼 (초기 숨김) -->
+      <div id="resultDashboardContent" class="result-dashboard-content" hidden>
+        <!-- 입력 변경 시 재분석 안내 배너 -->
+        <div id="staleResultBanner" class="stale-banner" hidden>
+          <span>입력 조건이 변경되었습니다. 최신 조건으로 다시 계산할까요?</span>
+          <button type="button" class="btn btn-sm btn-primary" id="btnReanalyzeStale">다시 분석하기</button>
+        </div>
+
       <!-- 히어로 요약 카드 -->
       <section class="hero-card" id="heroSummaryCard">
         <div class="hero-top">
@@ -623,16 +657,17 @@
         </div>
         <div id="compareContainer"></div>
       </section>
+      </div>
     </aside>
   </main>
 
   <!-- 모바일 하단 고정 실질 월세 바 -->
   <div class="mobile-sticky-bar" aria-live="polite">
     <div>
-      <div style="font-size:0.72rem; color:#94a3b8;">연평균 실질 월 부담액</div>
-      <div style="font-size:1.05rem; font-weight:800;" class="tabular" id="mobileRealRent">0원</div>
+      <div style="font-size:0.72rem; color:#94a3b8;" id="mobileStickyLabel">STEP 1~4 입력 후 확인</div>
+      <div style="font-size:1.02rem; font-weight:800;" class="tabular" id="mobileRealRent">분석 대기 중</div>
     </div>
-    <button type="button" class="btn btn-sm btn-primary" id="btnScrollToResult">상세 분석 보기 ↑</button>
+    <button type="button" class="btn btn-sm btn-primary" id="btnScrollToResult">분석 결과 확인</button>
   </div>
 
   <!-- API 설정 모달 -->
