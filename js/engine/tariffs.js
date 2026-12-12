@@ -158,7 +158,8 @@ export function calculateRealRentCosts(input, simResult) {
   const monthlyRent = Math.max(0, Number(input.monthlyRent) || 0);
   const deposit = Math.max(0, Number(input.deposit) || 0);
   const managementFee = Math.max(0, Number(input.managementFee) || 0);
-  const internetFee = Math.max(0, Number(input.internetFee) || 0);
+  const rawInternetFee = Math.max(0, Number(input.internetFee) || 0);
+  const internetFee = input.includeInternetInMgmt ? 0 : rawInternetFee;
   const otherFixedFee = Math.max(0, Number(input.otherFixedFee) || 0);
 
   // 보증금 기회비용 (선택 토글 시: 보증금 × 연 전환율 / 12)
@@ -167,7 +168,7 @@ export function calculateRealRentCosts(input, simResult) {
     : 0;
 
   const fixedNonRentMonthly = managementFee + internetFee + otherFixedFee;
-  const waterTons = Number(input.waterTonsPerMonth) || 6.0;
+  const waterTons = simResult?.water?.totalWaterTons ?? (Number(input.waterTonsPerMonth) || 6.0);
   const waterBillRaw = calcWaterBill(waterTons).totalWon;
 
   const monthlyBills = simResult.monthly.map((m) => {

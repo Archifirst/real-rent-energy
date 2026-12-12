@@ -113,7 +113,8 @@ ZoneInfiltration:DesignFlowRate,
   ${env.achEffective};         !- Air Changes per Hour {1/hr}
 
 ! Representative Dimensions: ${side}m x ${side}m x ${h}m (Area=${env.areaM2} m2)
-! Window Areas (m2): N=${env.windowAreas.N}, E=${env.windowAreas.E}, S=${env.windowAreas.S}, W=${env.windowAreas.W}
+! Window Areas (m2): S=${env.windowAreas.S ?? 0}, SE=${env.windowAreas.SE ?? 0}, SW=${env.windowAreas.SW ?? 0}, E=${env.windowAreas.E ?? 0}, W=${env.windowAreas.W ?? 0}, NE=${env.windowAreas.NE ?? 0}, NW=${env.windowAreas.NW ?? 0}, N=${env.windowAreas.N ?? 0}
+! KMA Weather Station: ${env.weatherStationName || '서울'} (${env.weatherStationCode || '108'}), Annual Mean=${env.annualMeanTempC ?? 12.8}C
 ! HVAC: Heating=${simResult.equipment.heatingLabel} (Eff=${simResult.equipment.heatingEfficiency}), Cooling=${simResult.equipment.coolingLabel} (COP=${simResult.equipment.coolingEfficiency})
 ! Setpoints: Heating=${input.heatingTempC || 21}C, Cooling=${input.coolingTempC || 25}C
 `;

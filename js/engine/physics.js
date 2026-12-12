@@ -9,21 +9,25 @@
  */
 
 import {
-  CLIMATE_ZONES,
   DAYS_IN_MONTH,
   GLAZING_TYPES,
   MONTH_LABELS,
   ORIENTATION_SOLAR_FACTORS,
   lookupCodeUValues,
+  resolveWeatherProfile,
 } from '../data/building-codes.js';
 import {
   COOLING_SYSTEMS,
   FLOOR_POSITIONS,
   HEATING_SYSTEMS,
   SPACE_TYPES,
+  calculateWaterAndHotWater,
 } from '../data/presets.js';
 
+export const EIGHT_DIRECTIONS = ['S', 'SE', 'SW', 'E', 'W', 'NE', 'NW', 'N'];
+
 const AIR_HEAT_CAPACITY_WH_M3K = 0.34; // ρ·c_p ≈ 1.2 kg/m³ × 1005 J/kg·K / 3600 ≈ 0.335~0.34 Wh/(m³·K)
+const WATER_HEAT_CAPACITY_KWH_TON_K = 1.163; // 물 비열 4.186 kJ/(kg·K) = 1.163 kWh/(톤·K)
 
 function clamp(val, min, max) {
   const n = Number(val);
@@ -32,7 +36,7 @@ function clamp(val, min, max) {
 }
 
 /**
- * 주향(orientation)에 따른 4방위 창면적 자동 분배 계산
+ * 주향(orientation)에 따른 8방위(남·남동·남서·동·서·북동·북서·북) 창면적 자동 분배 계산
  */
 export function estimateWindowAreasByOrientation(areaM2, ceilingHeightM, exposedWallCount, orientation, spaceTypeId) {
   const space = SPACE_TYPES[spaceTypeId] || SPACE_TYPES.studio;
@@ -41,46 +45,30 @@ export function estimateWindowAreasByOrientation(areaM2, ceilingHeightM, exposed
   const grossWallArea = perimeterExposed * clamp(ceilingHeightM, 2.0, 5.0);
   const totalWindowArea = Number((grossWallArea * space.defaultWwr).toFixed(2));
 
-  // 주향 및 보조향(인접 외벽이 2면 이상일 때) 분배
-  const map = { N: 0, E: 0, S: 0, W: 0 };
+  // 주향 및 보조향(인접 외벽이 2면 이상일 때) 8방위 직접 분배
+  const map = { S: 0, SE: 0, SW: 0, E: 0, W: 0, NE: 0, NW: 0, N: 0 };
   const primaryRatio = exposedWallCount >= 2 ? space.windowDistribution.primary : 1.0;
   const secondaryRatio = 1 - primaryRatio;
 
-  const primaryArea = totalWindowArea * primaryRatio;
-  const secondaryArea = totalWindowArea * secondaryRatio;
+  const primaryDir = EIGHT_DIRECTIONS.includes(orientation) ? orientation : 'S';
+  const secondaryMap = { S: 'E', SE: 'SW', SW: 'SE', E: 'S', W: 'S', NE: 'SE', NW: 'SW', N: 'E' };
+  const secondaryDir = secondaryMap[primaryDir] || 'E';
 
-  const assignDir = (dir, val) => {
-    if (dir === 'N' || dir === 'E' || dir === 'S' || dir === 'W') {
-      map[dir] += val;
-    } else if (dir === 'SE') {
-      map.S += val * 0.55;
-      map.E += val * 0.45;
-    } else if (dir === 'SW') {
-      map.S += val * 0.55;
-      map.W += val * 0.45;
-    } else if (dir === 'NE') {
-      map.N += val * 0.5;
-      map.E += val * 0.5;
-    } else if (dir === 'NW') {
-      map.N += val * 0.5;
-      map.W += val * 0.5;
-    } else {
-      map.S += val;
-    }
-  };
+  map[primaryDir] += totalWindowArea * primaryRatio;
+  if (secondaryRatio > 0) {
+    map[secondaryDir] += totalWindowArea * secondaryRatio;
+  }
 
-  assignDir(orientation, primaryArea);
-  if (secondaryArea > 0) {
-    const secondaryMap = { S: 'E', SE: 'E', SW: 'W', E: 'S', W: 'S', N: 'E', NE: 'E', NW: 'W' };
-    assignDir(secondaryMap[orientation] || 'E', secondaryArea);
+  const out = {};
+  let total = 0;
+  for (const dir of EIGHT_DIRECTIONS) {
+    out[dir] = Number(map[dir].toFixed(2));
+    total += out[dir];
   }
 
   return {
-    N: Number(map.N.toFixed(2)),
-    E: Number(map.E.toFixed(2)),
-    S: Number(map.S.toFixed(2)),
-    W: Number(map.W.toFixed(2)),
-    total: Number((map.N + map.E + map.S + map.W).toFixed(2)),
+    ...out,
+    total: Number(total.toFixed(2)),
     grossWallArea: Number(grossWallArea.toFixed(2)),
   };
 }
@@ -150,7 +138,7 @@ export function calcMonthlyApplianceKwh(appliances = [], monthIndex = 0) {
  */
 export function runBuildingEnergySimulation(input) {
   const space = SPACE_TYPES[input.spaceType] || SPACE_TYPES.studio;
-  const zone = CLIMATE_ZONES[input.climateZone] || CLIMATE_ZONES.central2;
+  const weather = resolveWeatherProfile(input.weatherStation, input.climateZone);
   const floorPos = FLOOR_POSITIONS[input.floorPosition] || FLOOR_POSITIONS.middle_floor;
   const heatSys = HEATING_SYSTEMS[input.heatingSystem] || HEATING_SYSTEMS.gas_condensing;
   const coolSys = COOLING_SYSTEMS[input.coolingSystem] || COOLING_SYSTEMS.inverter_ac;
@@ -166,7 +154,7 @@ export function runBuildingEnergySimulation(input) {
   );
 
   // 1. 단열 성능(U-value) 결정: 도면 실측값 최우선 > 창호 사양 선택 > 건축 허가년도 법규 기준
-  const codeU = lookupCodeUValues(permitYear, zone.id, space.isCommercial);
+  const codeU = lookupCodeUValues(permitYear, weather.climateZone, space.isCommercial);
   const glazing = GLAZING_TYPES[input.glazingType] || GLAZING_TYPES.auto;
 
   const bp = input.blueprintOverrideEnabled ? (input.blueprintUValues || {}) : {};
@@ -191,7 +179,7 @@ export function runBuildingEnergySimulation(input) {
     ? '도면 실측/설계값 우선 적용'
     : `허가년도(${permitYear}년) 법규 기준 추정`;
 
-  // 2. 외피 면적 및 창호 면적 산출
+  // 2. 외피 면적 및 8방위 창호 면적 산출
   const autoWin = estimateWindowAreasByOrientation(
     areaM2,
     ceilingHeightM,
@@ -199,16 +187,17 @@ export function runBuildingEnergySimulation(input) {
     input.orientation || 'S',
     space.id
   );
-  const windowAreas = input.customWindowsEnabled
-    ? {
-        N: clamp(input.windowAreas?.N ?? 0, 0, 80),
-        E: clamp(input.windowAreas?.E ?? 0, 0, 80),
-        S: clamp(input.windowAreas?.S ?? 0, 0, 80),
-        W: clamp(input.windowAreas?.W ?? 0, 0, 80),
-      }
-    : { N: autoWin.N, E: autoWin.E, S: autoWin.S, W: autoWin.W };
+  const windowAreas = {};
+  let totalWindowAreaSum = 0;
+  for (const dir of EIGHT_DIRECTIONS) {
+    const val = input.customWindowsEnabled
+      ? clamp(input.windowAreas?.[dir] ?? 0, 0, 80)
+      : autoWin[dir];
+    windowAreas[dir] = Number(val.toFixed(2));
+    totalWindowAreaSum += windowAreas[dir];
+  }
 
-  const totalWindowArea = Number((windowAreas.N + windowAreas.E + windowAreas.S + windowAreas.W).toFixed(2));
+  const totalWindowArea = Number(totalWindowAreaSum.toFixed(2));
   const netWallArea = Math.max(2.0, Number((autoWin.grossWallArea - totalWindowArea).toFixed(2)));
 
   // 3. 수직 위치 및 필로티 걸침 비율에 따른 경계 계수(b_tr)
@@ -251,13 +240,16 @@ export function runBuildingEnergySimulation(input) {
     ? Number(input.coolingEfficiency)
     : coolSys.efficiency;
 
-  // 6. 생활·운전 조건
+  // 6. 생활·운전 조건 및 물·급탕(온수) 사용량 산출
   const occupants = clamp(input.occupants ?? space.defaultOccupants, 1, 10);
   const occupancyHours = clamp(input.occupancyHoursPerDay ?? 12, 1, 24);
   const heatingHours = clamp(input.heatingHoursPerDay ?? 8, 0, 24);
   const coolingHours = clamp(input.coolingHoursPerDay ?? 6, 0, 24);
-  const tHeatSet = clamp(input.heatingTempC ?? 21, 15, 28);
-  const tCoolSet = clamp(input.coolingTempC ?? 25, 18, 32);
+  const tHeatSet = clamp(input.heatingTempC ?? 21, 12, 30);
+  const tCoolSet = clamp(input.coolingTempC ?? 25, 16, 32);
+
+  const waterCalc = calculateWaterAndHotWater(input.waterUsage, occupants, space.id);
+  const hotWaterTonsPerMonth = waterCalc.hotWaterTons;
 
   const heatIntermittent = calcIntermittentFactor(heatingHours, 0.72);
   const coolIntermittent = calcIntermittentFactor(coolingHours, 0.65);
@@ -277,17 +269,17 @@ export function runBuildingEnergySimulation(input) {
   for (let m = 0; m < 12; m++) {
     const days = DAYS_IN_MONTH[m];
     const hoursInMonth = days * 24;
-    const tOut = zone.monthlyTempC[m];
+    const tOut = weather.monthlyTempC[m];
     const isWinterMonth = m <= 2 || m >= 10; // 11~3월
     const isSummerMonth = m >= 5 && m <= 8; // 6~9월
     const seasonKey = isWinterMonth ? 'winter' : isSummerMonth ? 'summer' : 'shoulder';
 
-    // 7-1. 방위별 창호 일사 취득 Q_sol (kWh)
-    // 프레임 비율(0.75) × 블라인드/커튼 차폐계수(겨울 0.85, 여름 0.55) × 채광계수
+    // 7-1. 8방위별 창호 일사 취득 Q_sol (kWh)
+    // 프레임 비율(0.75) × 블라인드/커튼 차폐계수(겨울 0.86, 여름 0.58) × 채광계수
     const shadingFactor = isSummerMonth ? 0.58 : 0.86;
-    const southSolar = zone.monthlySolarSouthKwhM2[m];
+    const southSolar = weather.monthlySolarSouthKwhM2[m];
     let qSolarWindowKwh = 0;
-    for (const dir of ['N', 'E', 'S', 'W']) {
+    for (const dir of EIGHT_DIRECTIONS) {
       const aWin = windowAreas[dir] || 0;
       if (aWin <= 0) continue;
       const dirFactor = ORIENTATION_SOLAR_FACTORS[dir][seasonKey];
@@ -358,12 +350,14 @@ export function runBuildingEnergySimulation(input) {
       coolingElectricKwh = qCoolNeedKwh / coolingEfficiency;
     }
 
-    // 7-6. 급탕(온수) 및 취사 에너지
-    // 1인 기준 온수 열부하: 겨울 ~95kWh/월, 여름 ~45kWh/월 (급수온도 차이 반영)
-    const dhwSeasonal = [1.35, 1.30, 1.15, 0.95, 0.80, 0.70, 0.65, 0.65, 0.78, 0.95, 1.15, 1.30][m];
-    const dhwThermalKwh = (space.isCommercial ? 28 : 68 * Math.pow(occupants, 0.78)) * dhwSeasonal;
-    // 급탕 연료: 가스보일러/지역난방은 해당 열원, 전기난방 계열은 전기온수기(효율 0.92)
-    const dhwFuelKwh = dhwThermalKwh / (heatSys.fuel === 'gas' ? heatingEfficiency : 0.92);
+    // 7-6. 급탕(온수) 및 취사 에너지 (열역학 Q = m·c_p·ΔT 기반, 생활 물사용 + 추가 급탕량 연동)
+    // - 급수온도 T_cold(m): 기상청 지중온도(서울 1월 5.0°C ~ 8월 22.5°C) 연동
+    // - 온수 사용온도 40°C 기준 + 배관/보일러 대기손실 12% 보정
+    const tSupplyWaterC = weather.groundTempC[m] ?? 12.0;
+    const deltaTDhw = Math.max(10, 40 - tSupplyWaterC);
+    const dhwThermalKwh = hotWaterTonsPerMonth * WATER_HEAT_CAPACITY_KWH_TON_K * deltaTDhw * 1.12;
+    // 급탕 연료: 가스보일러/지역난방은 해당 열원 효율, 전기난방 계열은 전기온수기(효율 0.92)
+    const dhwFuelKwh = dhwThermalKwh / (heatSys.fuel === 'gas' || heatSys.fuel === 'district' ? heatingEfficiency : 0.92);
 
     // 반지하/1층 결로 제습 추가전력 (장마·겨울 결로)
     const extraHumidityElecKwh =
@@ -452,7 +446,11 @@ export function runBuildingEnergySimulation(input) {
     envelope: {
       source: envelopeSource,
       eraLabel: codeU.eraLabel,
-      climateZoneName: zone.name,
+      climateZoneName: weather.climateZoneName,
+      weatherStationId: weather.stationId,
+      weatherStationCode: weather.stationCode,
+      weatherStationName: weather.shortName,
+      annualMeanTempC: weather.annualMeanC,
       uWall,
       uRoof,
       uFloor,
@@ -495,6 +493,7 @@ export function runBuildingEnergySimulation(input) {
       coolingIntensityKwhM2: Number(coolingIntensity.toFixed(1)),
       energyPerformanceGrade,
     },
+    water: waterCalc,
     monthly,
   };
 }

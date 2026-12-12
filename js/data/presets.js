@@ -496,6 +496,77 @@ export function getAppliancePresetsForArea(areaM2 = 24, spaceType = 'studio', fl
 }
 
 /**
+ * 거주 인원·공간 유형별 생활 물·급탕(온수) 사용 기본 프리셋
+ * - 한국 상수도 표준 유량 기준: 샤워기 약 9.5 L/분, 주방수전 약 6.0 L/분, 세탁기 약 55 L/회
+ */
+export function getDefaultWaterUsage(occupants = 1, spaceType = 'studio') {
+  const n = Math.max(1, Math.min(10, Number(occupants) || 1));
+  if (spaceType === 'commercial') {
+    return {
+      showerPerDay: 0,
+      showerMinutes: 0,
+      dishwashPerDay: Number((1.0 * Math.pow(n, 0.7)).toFixed(1)),
+      dishwashMinutes: 6,
+      laundryPerWeek: 0,
+      extraHotWaterTons: 0,
+    };
+  }
+  return {
+    showerPerDay: n,
+    showerMinutes: 10,
+    dishwashPerDay: Number((1.0 * Math.pow(n, 0.7)).toFixed(1)),
+    dishwashMinutes: 8,
+    laundryPerWeek: Math.min(14, Math.round(2 + n)),
+    extraHotWaterTons: 0,
+  };
+}
+
+/**
+ * 생활 습관(샤워·설거지·세탁·추가 급탕)으로부터 월 총 수도량(톤)과 급탕(온수) 사용량(톤) 산출
+ */
+export function calculateWaterAndHotWater(waterUsage = null, occupants = 1, spaceType = 'studio') {
+  const n = Math.max(1, Math.min(10, Number(occupants) || 1));
+  const defaults = getDefaultWaterUsage(n, spaceType);
+  const u = {
+    showerPerDay: Math.max(0, Math.min(12, Number(waterUsage?.showerPerDay ?? defaults.showerPerDay) || 0)),
+    showerMinutes: Math.max(0, Math.min(60, Number(waterUsage?.showerMinutes ?? defaults.showerMinutes) || 0)),
+    dishwashPerDay: Math.max(0, Math.min(12, Number(waterUsage?.dishwashPerDay ?? defaults.dishwashPerDay) || 0)),
+    dishwashMinutes: Math.max(0, Math.min(45, Number(waterUsage?.dishwashMinutes ?? defaults.dishwashMinutes) || 0)),
+    laundryPerWeek: Math.max(0, Math.min(21, Number(waterUsage?.laundryPerWeek ?? defaults.laundryPerWeek) || 0)),
+    extraHotWaterTons: Math.max(0, Math.min(30, Number(waterUsage?.extraHotWaterTons ?? defaults.extraHotWaterTons) || 0)),
+  };
+
+  // 월간 사용량 (톤 = 1,000 L, 월 30일 기준)
+  const showerTons = (u.showerPerDay * u.showerMinutes * 9.5 * 30) / 1000;
+  const dishwashTons = (u.dishwashPerDay * u.dishwashMinutes * 6.0 * 30) / 1000;
+  const laundryTons = ((u.laundryPerWeek / 7) * 30 * 55) / 1000;
+  // 화장실 양변기·세면·손씻기·음용 등 기본 생활용수
+  const baseDomesticTons = spaceType === 'commercial' ? 2.0 * n : 1.5 * n;
+  const extraHotWaterTons = u.extraHotWaterTons;
+
+  const totalWaterTons = showerTons + dishwashTons + laundryTons + baseDomesticTons + extraHotWaterTons;
+  // 40°C 혼합 급탕(온수) 환산량: 샤워 100%, 설거지 65%, 세탁 20%, 기본세면 15%, 추가급탕 100%
+  const hotWaterTons =
+    showerTons * 1.0 +
+    dishwashTons * 0.65 +
+    laundryTons * 0.2 +
+    baseDomesticTons * 0.15 +
+    extraHotWaterTons * 1.0;
+
+  return {
+    usage: u,
+    showerTons: Number(showerTons.toFixed(2)),
+    dishwashTons: Number(dishwashTons.toFixed(2)),
+    laundryTons: Number(laundryTons.toFixed(2)),
+    baseDomesticTons: Number(baseDomesticTons.toFixed(2)),
+    extraHotWaterTons: Number(extraHotWaterTons.toFixed(2)),
+    totalWaterTons: Number(totalWaterTons.toFixed(1)),
+    hotWaterTons: Number(hotWaterTons.toFixed(1)),
+    coldWaterTons: Number(Math.max(0, totalWaterTons - hotWaterTons).toFixed(1)),
+  };
+}
+
+/**
  * 한국 실매물 기반 빠른 체험 프리셋 4종
  */
 export const SAMPLE_LISTINGS = [
@@ -514,11 +585,13 @@ export const SAMPLE_LISTINGS = [
       internetFee: 22000,
       otherFixedFee: 0,
       includeWaterInMgmt: false,
+      includeInternetInMgmt: false,
       includeGasInMgmt: false,
       includeElectricInMgmt: false,
       includeDepositOpportunityCost: false,
       depositConversionRate: 4.5,
       climateZone: 'central2',
+      weatherStation: 'seoul',
       spaceType: 'studio',
       areaM2: 24.0,
       ceilingHeightM: 2.35,
@@ -529,7 +602,7 @@ export const SAMPLE_LISTINGS = [
       orientation: 'NW',
       glazingType: 'double_old',
       customWindowsEnabled: false,
-      windowAreas: { N: 1.2, E: 0, S: 0, W: 2.4 },
+      windowAreas: { S: 0, SE: 0, SW: 0, E: 0, W: 0.8, NE: 0, NW: 2.8, N: 0 },
       heatingSystem: 'gas_standard',
       coolingSystem: 'fixed_ac',
       heatingPowerW: null,
@@ -563,11 +636,13 @@ export const SAMPLE_LISTINGS = [
       internetFee: 25000,
       otherFixedFee: 0,
       includeWaterInMgmt: false,
+      includeInternetInMgmt: false,
       includeGasInMgmt: false,
       includeElectricInMgmt: false,
       includeDepositOpportunityCost: false,
       depositConversionRate: 4.5,
       climateZone: 'central2',
+      weatherStation: 'seoul',
       spaceType: 'tworoom',
       areaM2: 36.0,
       ceilingHeightM: 2.25,
@@ -578,7 +653,7 @@ export const SAMPLE_LISTINGS = [
       orientation: 'N',
       glazingType: 'double_old',
       customWindowsEnabled: false,
-      windowAreas: { N: 2.2, E: 0.8, S: 0, W: 0 },
+      windowAreas: { S: 0, SE: 0, SW: 0, E: 0.8, W: 0, NE: 0, NW: 0, N: 2.2 },
       heatingSystem: 'electric_panel',
       coolingSystem: 'fixed_ac',
       heatingPowerW: null,
@@ -612,11 +687,13 @@ export const SAMPLE_LISTINGS = [
       internetFee: 22000,
       otherFixedFee: 0,
       includeWaterInMgmt: false,
+      includeInternetInMgmt: false,
       includeGasInMgmt: false,
       includeElectricInMgmt: false,
       includeDepositOpportunityCost: false,
       depositConversionRate: 4.5,
       climateZone: 'central2',
+      weatherStation: 'suwon',
       spaceType: 'officetel',
       areaM2: 26.5,
       ceilingHeightM: 2.5,
@@ -627,7 +704,7 @@ export const SAMPLE_LISTINGS = [
       orientation: 'S',
       glazingType: 'lowe_triple',
       customWindowsEnabled: false,
-      windowAreas: { N: 0, E: 0, S: 5.2, W: 0 },
+      windowAreas: { S: 5.2, SE: 0, SW: 0, E: 0, W: 0, NE: 0, NW: 0, N: 0 },
       heatingSystem: 'district_heating',
       coolingSystem: 'ehp_system',
       heatingPowerW: null,
@@ -661,11 +738,13 @@ export const SAMPLE_LISTINGS = [
       internetFee: 33000,
       otherFixedFee: 0,
       includeWaterInMgmt: false,
+      includeInternetInMgmt: false,
       includeGasInMgmt: false,
       includeElectricInMgmt: false,
       includeDepositOpportunityCost: false,
       depositConversionRate: 4.5,
       climateZone: 'central2',
+      weatherStation: 'seoul',
       spaceType: 'commercial',
       areaM2: 36.4,
       ceilingHeightM: 2.9,
@@ -676,7 +755,7 @@ export const SAMPLE_LISTINGS = [
       orientation: 'SW',
       glazingType: 'double_pvc',
       customWindowsEnabled: true,
-      windowAreas: { N: 0, E: 0, S: 7.5, W: 5.5 },
+      windowAreas: { S: 5.5, SE: 0, SW: 5.0, E: 0, W: 2.5, NE: 0, NW: 0, N: 0 },
       heatingSystem: 'ehp_heatpump',
       coolingSystem: 'pac_commercial',
       heatingPowerW: 3200,

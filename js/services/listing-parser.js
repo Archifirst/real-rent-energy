@@ -3,7 +3,7 @@
  * 서버 메타데이터 조회, 그리고 한국어 매물 텍스트(네이버 부동산 전용 포맷 포함) 휴리스틱 파싱 모듈
  */
 
-import { inferClimateZoneFromAddress } from '../data/regions.js';
+import { inferClimateZoneFromAddress, inferWeatherStationFromAddress } from '../data/regions.js';
 
 export const PLATFORM_PATTERNS = [
   { id: 'naver', name: '네이버 부동산', match: /land\.naver\.com|new\.land\.naver\.com|fin\.land\.naver\.com/i },
@@ -23,6 +23,10 @@ export function detectListingPlatform(url = '') {
   return { id: 'other', name: '기타 부동산 링크' };
 }
 
+/**
+ * 한국어 매물 설명 텍스트(네이버 부동산 복사 텍스트 포함)에서
+ * 보증금·월세·관리비·전용면적·층수·향·준공년도·설비 자동 추출
+ */
 export function parseKoreanListingText(rawText = '', sourceUrl = '') {
   const text = String(rawText || '').replace(/\s+/g, ' ').trim();
   const extracted = {};
@@ -36,6 +40,8 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     return { extracted, foundFields, platform };
   }
 
+  // 1. 월세 / 보증금 파싱
+  // 패턴 A: "월세 1,000/60", "보증금 1,000만원 / 월세 55만원", "보증금 2000/월세 70", "1000 / 60"
   const rentSlash = text.match(
     /(?:월세|보증금)?\s*([0-9,]{2,6})\s*(?:만(?:원)?)?\s*\/\s*(?:월세\s*)?([0-9,]{2,4})\s*(?:만(?:원)?)?/
   );
@@ -63,6 +69,7 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     }
   }
 
+  // 2. 관리비 및 포함 항목
   const mgmtMatch = text.match(/관리비\s*(?:약\s*|월\s*)?([0-9]+(?:\.[0-9]+)?)\s*만/);
   if (mgmtMatch) {
     extracted.managementFee = Math.round(Number(mgmtMatch[1]) * 10000);
@@ -77,8 +84,12 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
   if (/수도\s*(?:요금|료)?\s*포함|관리비[^.)\n]{0,25}수도/.test(text)) extracted.includeWaterInMgmt = true;
   if (/가스\s*(?:비|료)?\s*포함|관리비[^.)\n]{0,25}가스/.test(text)) extracted.includeGasInMgmt = true;
   if (/전기\s*(?:세|요금|비|료)?\s*포함|관리비[^.)\n]{0,25}전기/.test(text)) extracted.includeElectricInMgmt = true;
-  if (/인터넷\s*(?:포함|무료)|관리비[^.)\n]{0,25}인터넷/.test(text)) extracted.internetFee = 0;
+  if (/인터넷\s*(?:포함|무료)|관리비[^.)\n]{0,25}인터넷/.test(text)) {
+    extracted.includeInternetInMgmt = true;
+    extracted.internetFee = 0;
+  }
 
+  // 3. 전용면적 (네이버 부동산 "공급/전용 33.1㎡/24.5㎡" 또는 "계약/전용 35/24.5m²" 패턴 최우선!)
   const naverSupplyExcl = text.match(
     /(?:공급|계약)\s*\/\s*전용(?:면적)?\s*[0-9]+(?:\.[0-9]+)?\s*(?:㎡|m2|m²)?\s*\/\s*([0-9]+(?:\.[0-9]+)?)\s*(?:㎡|m2|m²)?/i
   );
@@ -112,6 +123,7 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     }
   }
 
+  // 4. 사용승인일 / 준공년도 (네이버 부동산 "사용승인일 2014.05.12" 포함)
   const naverApproval = text.match(/사용승인일?\s*[:：]?\s*(19[7-9][0-9]|20[0-2][0-9])/);
   const yearMatch = text.match(/(19[7-9][0-9]|20[0-2][0-9])\s*(?:년|\.\d{1,2})\s*(?:준공|사용승인|건축|신축|완공)?/);
   if (naverApproval) {
@@ -122,6 +134,7 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     foundFields.push('준공년도');
   }
 
+  // 5. 층 위치 및 필로티/옥탑/최상층 판별 (네이버 부동산 "해당층/총층 2/5층" 포함)
   const naverFloor = text.match(/해당층\s*\/\s*총층\s*[:：]?\s*([B지하]*\s*\d+|저|중|고|옥탑|반지하)\s*층?\s*\/\s*(\d+)\s*층?/);
   const floorSlash = text.match(/([B지하]*\s*\d+|옥탑|반지하)\s*층?\s*\/\s*(\d+)\s*층?/);
   const matchedFloor = naverFloor || floorSlash;
@@ -167,6 +180,7 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     foundFields.push('층 위치(1층)');
   }
 
+  // 6. 향 (Orientation — "방향 남향(거실 기준)" 포함)
   const orientMap = [
     ['남동향', 'SE'], ['남서향', 'SW'], ['북동향', 'NE'], ['북서향', 'NW'],
     ['남향', 'S'], ['동향', 'E'], ['서향', 'W'], ['북향', 'N'],
@@ -179,19 +193,33 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     }
   }
 
+  // 7. 주소 및 기후권역 추출 (지번 포함 지원)
   const addrMatch = text.match(
     /((?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)[가-힣]*(?:\s+[가-힣0-9]+(?:시|군|구))(?:\s+[가-힣0-9]+(?:동|읍|면|가|로|길))(?:\s+\d+(?:-\d+)?)?)/
   );
   if (addrMatch) {
     extracted.address = addrMatch[1].trim();
     foundFields.push('주소');
-    const zone = inferClimateZoneFromAddress(extracted.address);
-    if (zone) extracted.climateZone = zone;
+    const matchedStation = inferWeatherStationFromAddress(extracted.address);
+    if (matchedStation) {
+      extracted.weatherStation = matchedStation.station;
+      extracted.climateZone = matchedStation.zone;
+    } else {
+      const zone = inferClimateZoneFromAddress(extracted.address);
+      if (zone) extracted.climateZone = zone;
+    }
   } else {
-    const zone = inferClimateZoneFromAddress(text);
-    if (zone) extracted.climateZone = zone;
+    const matchedStation = inferWeatherStationFromAddress(text);
+    if (matchedStation) {
+      extracted.weatherStation = matchedStation.station;
+      extracted.climateZone = matchedStation.zone;
+    } else {
+      const zone = inferClimateZoneFromAddress(text);
+      if (zone) extracted.climateZone = zone;
+    }
   }
 
+  // 8. 공간 유형
   if (/상가|사무실|오피스\b|근린생활/.test(text)) {
     extracted.spaceType = 'commercial';
     extracted.tariffType = 'commercial';
@@ -210,6 +238,7 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
     foundFields.push('공간유형(원룸)');
   }
 
+  // 9. 냉난방 설비
   if (/지역난방|열병합/.test(text)) {
     extracted.heatingSystem = 'district_heating';
     foundFields.push('난방(지역난방)');
@@ -234,6 +263,9 @@ export function parseKoreanListingText(rawText = '', sourceUrl = '') {
   return { extracted, foundFields, platform };
 }
 
+/**
+ * 서버 프록시(/api/parse-listing)를 통한 매물 URL 메타데이터 페치 시도
+ */
 export async function fetchListingUrlMetadata(url) {
   const platform = detectListingPlatform(url);
   if (!url || !/^https?:\/\//i.test(url.trim())) {

@@ -13,15 +13,17 @@
   <h1>RealRent Energy — JS Engine Automated Tests</h1>
   <pre id="out">Running...</pre>
   <script type="module">
-    import { lookupCodeUValues } from '../js/data/building-codes.js';
+    import { lookupCodeUValues, resolveWeatherProfile } from '../js/data/building-codes.js';
     import {
       DEFAULT_APPLIANCES,
       HEATING_SYSTEMS,
       SAMPLE_LISTINGS,
+      calculateWaterAndHotWater,
       getAppliancePresetsForArea,
       getRecommendedCoolingSystem,
     } from '../js/data/presets.js';
-    import { runBuildingEnergySimulation } from '../js/engine/physics.js';
+    import { inferWeatherStationFromAddress } from '../js/data/regions.js';
+    import { EIGHT_DIRECTIONS, runBuildingEnergySimulation } from '../js/engine/physics.js';
     import {
       calcCityGasBill,
       calcResidentialElectricBill,
@@ -171,6 +173,70 @@
       assert(getRecommendedCoolingSystem('studio', 22, 2005).coolingSystem === 'fixed_ac', 'Old studio should default to fixed_ac');
       assert(getRecommendedCoolingSystem('studio', 22, 2020).coolingSystem === 'inverter_ac', 'New studio should default to inverter_ac');
       assert(HEATING_SYSTEMS.electric_storage.label === '축열식 전기 보일러', 'Electric storage label mismatch');
+    });
+
+    // 10. 인터넷·수도 관리비 포함, 생활 물/급탕 -> 보일러 열부하 연동, 확장 온도 범위 검증
+    test('Internet/water mgmt inclusions, lifestyle water/DHW boiler coupling, and expanded temp range', () => {
+      const base = { ...SAMPLE_LISTINGS[0].data, appliances: DEFAULT_APPLIANCES, internetFee: 30000 };
+      const simBase = runBuildingEnergySimulation({
+        ...base,
+        waterUsage: { showerPerDay: 1, showerMinutes: 10, dishwashPerDay: 1, dishwashMinutes: 8, laundryPerWeek: 3, extraHotWaterTons: 0 },
+      });
+      const simMoreHot = runBuildingEnergySimulation({
+        ...base,
+        waterUsage: { showerPerDay: 2, showerMinutes: 15, dishwashPerDay: 2, dishwashMinutes: 10, laundryPerWeek: 5, extraHotWaterTons: 3 },
+      });
+      assert(simMoreHot.water.totalWaterTons > simBase.water.totalWaterTons + 6, 'More shower/dishwash/extra hot water should increase total water tons');
+      assert(simMoreHot.water.hotWaterTons > simBase.water.hotWaterTons + 5, 'Hot water tons should increase');
+      assert(simMoreHot.annual.dhwKwh > simBase.annual.dhwKwh * 1.8, 'Boiler DHW fuel kWh must increase proportionally with hot water usage');
+
+      const costNormal = calculateRealRentCosts({ ...base, includeInternetInMgmt: false, includeWaterInMgmt: false }, simBase);
+      const costIncluded = calculateRealRentCosts({ ...base, includeInternetInMgmt: true, includeWaterInMgmt: true }, simBase);
+      assert(costIncluded.summary.avgWaterWon === 0, 'Water included in mgmt must set avgWaterWon to 0');
+      assert(
+        costNormal.summary.fixedNonRentMonthly - costIncluded.summary.fixedNonRentMonthly === 30000,
+        'Internet included in mgmt must exclude internetFee from fixedNonRentMonthly'
+      );
+
+      // 확장된 온도 범위(난방 13°C vs 28°C, 냉방 17°C vs 31°C) 반영 확인
+      const simLowHeat = runBuildingEnergySimulation({ ...base, heatingTempC: 13 });
+      const simHighHeat = runBuildingEnergySimulation({ ...base, heatingTempC: 28 });
+      const simLowCool = runBuildingEnergySimulation({ ...base, coolingTempC: 17 });
+      const simHighCool = runBuildingEnergySimulation({ ...base, coolingTempC: 31 });
+      assert(simHighHeat.annual.heatingThermalKwh > simLowHeat.annual.heatingThermalKwh * 2, '28C heating must far exceed 13C heating');
+      assert(simLowCool.annual.coolingThermalKwh > simHighCool.annual.coolingThermalKwh * 1.5, '17C cooling must exceed 31C cooling');
+    });
+
+    // 11. 8방위 창호 일사 및 기상청(KMA) 16개 관측소 지역 기후 반영 검증
+    test('8-direction window areas and KMA 16-station local climate profiles', () => {
+      assert(EIGHT_DIRECTIONS.length === 8, 'Expected 8 directions');
+      const base = { ...SAMPLE_LISTINGS[0].data, appliances: DEFAULT_APPLIANCES };
+      const simSW = runBuildingEnergySimulation({
+        ...base,
+        customWindowsEnabled: true,
+        windowAreas: { S: 0, SE: 0, SW: 6.0, E: 0, W: 0, NE: 0, NW: 0, N: 0 },
+      });
+      const simNE = runBuildingEnergySimulation({
+        ...base,
+        customWindowsEnabled: true,
+        windowAreas: { S: 0, SE: 0, SW: 0, E: 0, W: 0, NE: 6.0, NW: 0, N: 0 },
+      });
+      assert(simSW.envelope.windowAreas.SW === 6.0, 'SW window area not preserved');
+      assert(simSW.monthly[0].solarGainKwh > simNE.monthly[0].solarGainKwh * 2, 'Winter SW solar gain should greatly exceed NE');
+
+      // 기상청 관측소별 난방부하 비교: 춘천(101) > 서울(108) > 부산(159) > 서귀포(189)
+      const simChuncheon = runBuildingEnergySimulation({ ...base, weatherStation: 'chuncheon', climateZone: 'central1' });
+      const simSeoul = runBuildingEnergySimulation({ ...base, weatherStation: 'seoul', climateZone: 'central2' });
+      const simBusan = runBuildingEnergySimulation({ ...base, weatherStation: 'busan', climateZone: 'southern' });
+      const simSeogwipo = runBuildingEnergySimulation({ ...base, weatherStation: 'seogwipo', climateZone: 'jeju' });
+      assert(simChuncheon.annual.heatingThermalKwh > simSeoul.annual.heatingThermalKwh, 'Chuncheon heating should exceed Seoul');
+      assert(simSeoul.annual.heatingThermalKwh > simBusan.annual.heatingThermalKwh, 'Seoul heating should exceed Busan');
+      assert(simBusan.annual.heatingThermalKwh > simSeogwipo.annual.heatingThermalKwh, 'Busan heating should exceed Seogwipo');
+      assert(inferWeatherStationFromAddress('대구광역시 수성구 범어동').station === 'daegu', 'Daegu station lookup failed');
+      assert(inferWeatherStationFromAddress('부산 해운대구 우동').station === 'busan', 'Busan station lookup failed');
+      assert(inferWeatherStationFromAddress('경기도 광주시 경안동').station === 'suwon', 'Gyeonggi Gwangju should map to Suwon');
+      assert(inferWeatherStationFromAddress('광주광역시 북구 용봉동').station === 'gwangju', 'Gwangju metro should map to Gwangju');
+      assert(resolveWeatherProfile('daegu', 'southern').stationCode === '143', 'Daegu KMA station code should be 143');
     });
 
     const summary = `\nSUMMARY: ${passed} passed, ${failed} failed`;
