@@ -430,6 +430,8 @@ export function runBuildingEnergySimulation(input) {
     { key: 'ventilation', label: '침기·환기 (틈새바람)', wPerK: hVentilation, uValue: null, areaM2: volumeM3 },
   ].map((part) => ({
     ...part,
+    areaM2: Number((Number(part.areaM2) || 0).toFixed(2)),
+    uValue: part.uValue !== null ? Number((Number(part.uValue) || 0).toFixed(2)) : null,
     wPerK: Number(part.wPerK.toFixed(2)),
     sharePct: hTotal > 0 ? Number(((part.wPerK / hTotal) * 100).toFixed(1)) : 0,
   }));

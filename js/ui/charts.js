@@ -16,6 +16,12 @@ export function formatManWon(n) {
   return `${val >= 100 ? Math.round(val).toLocaleString('ko-KR') : val.toFixed(1)}만`;
 }
 
+function formatDecimal(n, digits = 2) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return '0';
+  return num.toFixed(digits).replace(/\.?0+$/, '');
+}
+
 /**
  * 1. 건축 단면도 SVG: 개별 실(Unit)의 수직 위치 및 필로티 걸침 비율 시각화
  */
@@ -64,8 +70,7 @@ export function renderBuildingSectionSvg(floorPosition, pilotiRatioPct = 100) {
     }
     ${
       isTop
-        ? `<text x="246" y="42" text-anchor="middle" font-size="9" font-weight="700" fill="#C94E3B">↑ 지붕</text>
-           <text x="246" y="54" text-anchor="middle" font-size="9" font-weight="700" fill="#C94E3B">열손실</text>`
+        ? `<text x="176" y="41" text-anchor="start" font-size="9.5" font-weight="700" fill="#C94E3B">↑ 지붕 열손실</text>`
         : ''
     }
     ${
@@ -337,7 +342,10 @@ export function renderHeatLossBars(heatLossShares = []) {
   return sorted
     .map((part) => {
       const color = barColors[part.key] || '#3B82F6';
-      const uBadge = part.uValue !== null ? `U = ${part.uValue} W/㎡·K` : `체적 ${part.areaM2} ㎥`;
+      const uBadge =
+        part.uValue !== null
+          ? `U = ${formatDecimal(part.uValue, 2)} W/㎡·K`
+          : `체적 ${formatDecimal(part.areaM2, 2)} ㎥`;
       return `
         <div class="heatloss-item">
           <div class="heatloss-head">

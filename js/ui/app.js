@@ -620,17 +620,17 @@ function renderCompareSection() {
       const isWin = c.selected && comparePool.length > 1 && c.avgRealMonthlyWon === minAvg;
       return `
         <tr class="${isWin ? 'compare-row-winner' : ''}">
-          <td><input type="checkbox" data-toggle-compare="${idx}" ${c.selected ? 'checked' : ''} aria-label="${c.name} 비교 포함" /></td>
-          <td>
-            <strong>${c.name}</strong>${isWin ? '<span class="winner-tag">최저</span>' : ''}
-            <div class="help-text">${c.meta} · 효율 ${c.grade}</div>
+          <td class="compare-check-col"><input type="checkbox" data-toggle-compare="${idx}" ${c.selected ? 'checked' : ''} aria-label="${c.name} 비교 포함" /></td>
+          <td class="compare-name-col">
+            <div class="compare-name-row"><strong>${c.name}</strong>${isWin ? '<span class="winner-tag">최저</span>' : ''}</div>
+            <div class="help-text compare-meta-line">${c.meta} · 효율 ${c.grade}</div>
           </td>
           <td class="num tabular">${formatWon(c.monthlyRent)}</td>
           <td class="num tabular"><strong>${formatWon(c.avgRealMonthlyWon)}</strong><div class="help-text">+${c.extraPct}%</div></td>
           <td class="num tabular">${formatWon(c.winterPeakWon)}</td>
           <td class="num tabular">${formatWon(c.summerPeakWon)}</td>
           <td class="num tabular">${formatWon(c.annualTotalWon)}</td>
-          <td class="num" style="white-space:nowrap;">
+          <td class="num compare-action-col">
             <button type="button" class="btn btn-sm btn-soft" data-load-history="${idx}">불러오기</button>
             <button type="button" class="btn btn-sm" data-remove-compare="${idx}">삭제</button>
           </td>
@@ -642,13 +642,13 @@ function renderCompareSection() {
   container.innerHTML = `
     ${barsHtml}
     <div class="compare-table-wrap">
-      <table class="data-table" aria-label="여러 매물 실질 월세 비교표">
+      <table class="data-table compare-table" aria-label="여러 매물 실질 월세 비교표">
         <thead>
           <tr>
-            <th style="width:32px;">비교</th>
+            <th class="compare-check-col">비교</th>
             <th>매물명 · 조건</th>
             <th class="num">명목 월세</th>
-            <th class="num">연평균 실질 월세</th>
+            <th class="num">실질 월세</th>
             <th class="num">겨울 피크</th>
             <th class="num">여름 피크</th>
             <th class="num">연간 총액</th>
