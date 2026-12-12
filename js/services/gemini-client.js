@@ -314,6 +314,7 @@ const LISTING_SCHEMA_GUIDE = `{
   "deposit": number | null,
   "managementFee": number | null,
   "includeWaterInMgmt": boolean | null,
+  "includeInternetInMgmt": boolean | null,
   "includeGasInMgmt": boolean | null,
   "includeElectricInMgmt": boolean | null,
   "internetFee": number | null,
@@ -370,7 +371,7 @@ ${docLabel}를 꼼꼼히 읽어 확인 가능한 항목만 JSON으로 추출하�
 - "공급/전용 33.1㎡/24.5㎡" 또는 계약서·건축물대장의 "전유부분 면적"이 표기되어 있으면 반드시 '전용면적(㎡)'을 areaM2에 넣으세요.
 - "사용승인일 2014.05.12" 또는 "준공 2014년" -> permitYear: 2014.
 - "해당층/총층 5/5층"처럼 최상층이면 floorPosition: "top_floor", 1층이면 "first_floor", 반지하/B1이면 "semi_basement", 필로티 언급 시 "piloti_second", 옥탑은 "rooftop", 그 외 중간층은 "middle_floor".
-- 관리비 포함 항목에 수도/가스/전기/인터넷이 체크되거나 적혀 있으면 해당 boolean을 true로, 인터넷 포함 시 internetFee: 0으로 설정하세요.
+- 관리비 포함 항목에 수도/인터넷/가스/전기가 체크되거나 적혀 있으면 해당 boolean을 true로, 인터넷 포함 시 includeInternetInMgmt: true 및 internetFee: 0으로 설정하세요.
 - 난방방식(개별가스보일러/지역난방/전기보일러 등)이나 냉방설비(벽걸이/시스템에어컨 등)가 명시돼 있으면 해당하는 코드로 매핑하세요.
 - 문서나 화면에서 확인되지 않는 값은 절대 추측하지 말고 null로 두세요.
 

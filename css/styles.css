@@ -245,7 +245,8 @@ body {
 .status-banner[hidden],
 .piloti-panel[hidden],
 .screenshot-preview-wrap[hidden],
-.ai-report-box[hidden] {
+.ai-report-box[hidden],
+.auto-tag[hidden] {
   display: none !important;
 }
 
@@ -691,6 +692,28 @@ textarea:hover {
   border-color: var(--palette-slate);
 }
 
+.input:disabled {
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.kma-climate-strip {
+  padding: 9px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand-deep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 textarea {
   resize: vertical;
   min-height: 80px;
@@ -1003,6 +1026,38 @@ details.expert-box[open] > summary::after {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.water-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.water-usage-card {
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 11px;
+  background: #f5fbfa;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.water-card-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.water-usage-card .input-unit-wrap .input {
+  padding: 6px 46px 6px 9px;
+  font-size: 0.8rem;
+}
+
+.water-usage-card .input-unit {
+  right: 8px;
+  font-size: 0.7rem;
 }
 
 .appliance-card {
@@ -1731,6 +1786,7 @@ details.expert-box[open] > summary::after {
 
   .form-grid,
   .appliance-list,
+  .water-usage-grid,
   .donut-grid,
   .hero-kpi-grid {
     grid-template-columns: 1fr;

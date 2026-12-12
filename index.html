@@ -261,7 +261,10 @@
           </div>
 
           <div class="field">
-            <label for="internetFee">인터넷·기타 고정비</label>
+            <label for="internetFee">
+              인터넷·기타 고정비
+              <span class="auto-tag verified" id="internetIncludedBadge" hidden>관리비 포함</span>
+            </label>
             <div class="input-unit-wrap">
               <input type="text" inputmode="numeric" autocomplete="off" id="internetFee" class="input tabular" placeholder="0" />
               <span class="input-unit">원</span>
@@ -271,6 +274,7 @@
           <div class="field full">
             <div class="check-row">
               <label class="check-item"><input type="checkbox" id="includeWaterInMgmt" /> 수도 포함</label>
+              <label class="check-item"><input type="checkbox" id="includeInternetInMgmt" /> 인터넷 포함</label>
               <label class="check-item"><input type="checkbox" id="includeGasInMgmt" /> 가스 포함</label>
               <label class="check-item"><input type="checkbox" id="includeElectricInMgmt" /> 전기 포함</label>
               <label class="check-item"><input type="checkbox" id="includeDepositOpportunityCost" /> 보증금 기회비용(연 4.5%) 합산</label>
@@ -305,9 +309,50 @@
           </div>
 
           <div class="field">
-            <label for="climateZone">기후권역</label>
+            <label for="tariffType">전기요금 계약 종별</label>
+            <select id="tariffType">
+              <option value="residential">주택용 저압 (3단계 누진제)</option>
+              <option value="commercial">일반용(갑) I 저압 (상가·사무실)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="weatherStation">
+              기상청 관측 지역
+              <span class="auto-tag verified" id="kmaStationBadge">기상청 평년</span>
+            </label>
+            <select id="weatherStation">
+              <optgroup label="중부2 (수도권·충청·강원영동)">
+                <option value="seoul" selected>서울 (관측소 108)</option>
+                <option value="incheon">인천 (관측소 112)</option>
+                <option value="suwon">수원·성남·용인·경기남부 (119)</option>
+                <option value="daejeon">대전·세종·충남 (133)</option>
+                <option value="cheongju">청주·충북 (131)</option>
+                <option value="gangneung">강릉·속초·강원영동 (105)</option>
+              </optgroup>
+              <optgroup label="중부1 (강원내륙·경기북부 한랭지)">
+                <option value="chuncheon">춘천·원주·파주·강원내륙 (101)</option>
+              </optgroup>
+              <optgroup label="남부 (영남·호남)">
+                <option value="busan">부산 (관측소 159)</option>
+                <option value="daegu">대구·경북내륙 (143)</option>
+                <option value="gwangju">광주·전남 (156)</option>
+                <option value="jeonju">전주·전북 (146)</option>
+                <option value="ulsan">울산 (관측소 152)</option>
+                <option value="changwon">창원·김해·경남 (155)</option>
+                <option value="pohang">포항·경주 (138)</option>
+              </optgroup>
+              <optgroup label="제주">
+                <option value="jeju">제주·제주시 (184)</option>
+                <option value="seogwipo">서귀포·제주남부 (189)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="climateZone">법정 단열 기후권역</label>
             <select id="climateZone">
-              <option value="central1">중부1 (강원·경기북부)</option>
+              <option value="central1">중부1 (강원내륙·경기북부)</option>
               <option value="central2" selected>중부2 (서울·수도권·충청)</option>
               <option value="southern">남부 (부산·대구·광주 등)</option>
               <option value="jeju">제주</option>
@@ -315,11 +360,7 @@
           </div>
 
           <div class="field full">
-            <label for="tariffType">전기요금 계약 종별</label>
-            <select id="tariffType">
-              <option value="residential">주택용 저압 (3단계 누진제)</option>
-              <option value="commercial">일반용(갑) I 저압 (상가·사무실)</option>
-            </select>
+            <div class="kma-climate-strip tabular" id="kmaClimateStrip"></div>
           </div>
         </div>
 
@@ -407,16 +448,20 @@
         </div>
 
         <details class="expert-box">
-          <summary>향별 창호 면적 직접 입력 (선택 · 미입력 시 평균값)</summary>
+          <summary>8방위별 창호 면적 직접 입력 (선택 · 미입력 시 평균값)</summary>
           <div class="expert-body">
             <label class="check-item" style="margin-bottom:10px;">
               <input type="checkbox" id="customWindowsEnabled" />
-              <span>방위별 창호 면적(㎡) 직접 입력</span>
+              <span>8방위별 창호 면적(㎡) 직접 입력</span>
             </label>
             <div class="form-grid-4">
               <div class="field"><label for="winS">남 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winS" class="input tabular" /></div>
+              <div class="field"><label for="winSE">남동 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winSE" class="input tabular" /></div>
+              <div class="field"><label for="winSW">남서 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winSW" class="input tabular" /></div>
               <div class="field"><label for="winE">동 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winE" class="input tabular" /></div>
               <div class="field"><label for="winW">서 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winW" class="input tabular" /></div>
+              <div class="field"><label for="winNE">북동 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winNE" class="input tabular" /></div>
+              <div class="field"><label for="winNW">북서 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winNW" class="input tabular" /></div>
               <div class="field"><label for="winN">북 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winN" class="input tabular" /></div>
             </div>
             <p class="help-text" id="windowAutoSummary" style="margin-top:8px;"></p>
@@ -479,10 +524,10 @@
           </div>
 
           <div class="field">
-            <label for="occupants">거주 인원 · 월 수도량</label>
-            <div class="input-row">
-              <div class="input-unit-wrap" style="flex:1;"><input type="number" id="occupants" class="input tabular" min="1" max="10" /><span class="input-unit">명</span></div>
-              <div class="input-unit-wrap" style="flex:1;"><input type="number" id="waterTonsPerMonth" class="input tabular" min="0" max="100" step="0.5" /><span class="input-unit">톤</span></div>
+            <label for="occupants">거주 인원</label>
+            <div class="input-unit-wrap">
+              <input type="number" id="occupants" class="input tabular" min="1" max="10" />
+              <span class="input-unit">명</span>
             </div>
           </div>
         </div>
@@ -500,14 +545,96 @@
             </div>
           </div>
           <div class="range-wrap">
-            <div class="range-header"><span>겨울 난방 설정온도</span><span class="range-value tabular" id="heatingTempVal">21°C</span></div>
-            <input type="range" id="heatingTempC" min="16" max="26" step="0.5" />
+            <div class="range-header"><span>겨울 난방 설정온도 (12~30°C)</span><span class="range-value tabular" id="heatingTempVal">21°C</span></div>
+            <input type="range" id="heatingTempC" min="12" max="30" step="0.5" />
           </div>
           <div class="range-wrap">
-            <div class="range-header"><span>여름 냉방 설정온도</span><span class="range-value tabular" id="coolingTempVal">25°C</span></div>
-            <input type="range" id="coolingTempC" min="20" max="30" step="0.5" />
+            <div class="range-header"><span>여름 냉방 설정온도 (16~32°C)</span><span class="range-value tabular" id="coolingTempVal">25°C</span></div>
+            <input type="range" id="coolingTempC" min="16" max="32" step="0.5" />
           </div>
         </div>
+
+        <details class="expert-box" open>
+          <summary>물 · 급탕(온수) 사용 패턴</summary>
+          <div class="expert-body">
+            <div class="appliance-preset-bar">
+              <div class="appliance-preset-info">
+                <span class="auto-tag verified" id="waterPresetBadge">인원 기본 세팅</span>
+                <span class="help-text" id="waterPresetDesc">입력하지 않아도 거주 인원 기준 평균 물·급탕량이 자동 적용됩니다.</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-soft" id="btnResetWaterDefaults">기본값 재적용</button>
+            </div>
+
+            <div class="water-usage-grid">
+              <div class="water-usage-card">
+                <div class="appliance-top">
+                  <strong class="water-card-title">샤워 (온수)</strong>
+                  <span class="auto-tag tabular" id="showerTonsTag">월 0.0톤</span>
+                </div>
+                <div class="appliance-inputs">
+                  <div class="input-unit-wrap">
+                    <input type="number" class="input tabular" id="showerPerDay" min="0" max="12" step="0.5" aria-label="하루 샤워 횟수" />
+                    <span class="input-unit">회/일</span>
+                  </div>
+                  <div class="input-unit-wrap">
+                    <input type="number" class="input tabular" id="showerMinutes" min="0" max="60" step="1" aria-label="1회 샤워 시간(분)" />
+                    <span class="input-unit">분/회</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="water-usage-card">
+                <div class="appliance-top">
+                  <strong class="water-card-title">설거지 (온수 65%)</strong>
+                  <span class="auto-tag tabular" id="dishwashTonsTag">월 0.0톤</span>
+                </div>
+                <div class="appliance-inputs">
+                  <div class="input-unit-wrap">
+                    <input type="number" class="input tabular" id="dishwashPerDay" min="0" max="12" step="0.5" aria-label="하루 설거지 횟수" />
+                    <span class="input-unit">회/일</span>
+                  </div>
+                  <div class="input-unit-wrap">
+                    <input type="number" class="input tabular" id="dishwashMinutes" min="0" max="45" step="1" aria-label="1회 설거지 시간(분)" />
+                    <span class="input-unit">분/회</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="water-usage-card">
+                <div class="appliance-top">
+                  <strong class="water-card-title">세탁기 (1회 55L)</strong>
+                  <span class="auto-tag tabular" id="laundryTonsTag">월 0.0톤</span>
+                </div>
+                <div class="input-unit-wrap">
+                  <input type="number" class="input tabular" id="laundryPerWeek" min="0" max="21" step="0.5" aria-label="주당 세탁 횟수" />
+                  <span class="input-unit">회/주</span>
+                </div>
+              </div>
+
+              <div class="water-usage-card">
+                <div class="appliance-top">
+                  <strong class="water-card-title">추가 급탕 (반신욕·온수)</strong>
+                  <span class="auto-tag verified tabular" id="extraHotWaterTag">수도+보일러</span>
+                </div>
+                <div class="input-unit-wrap">
+                  <input type="number" class="input tabular" id="extraHotWaterTons" min="0" max="30" step="0.5" aria-label="월 추가 급탕량(톤)" />
+                  <span class="input-unit">톤/월</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="appliance-summary-box" id="waterSummaryBox">
+              <div class="appliance-summary-left">
+                <span class="appliance-summary-label">월 예상 총 수도량 · 급탕(온수) 사용량</span>
+                <span class="help-text" id="waterSummaryDetail">화장실·세면 기본수 포함 · 급탕은 보일러 연료비에 자동 반영</span>
+              </div>
+              <div class="appliance-summary-right tabular">
+                <strong id="waterSummaryTons">총 0.0톤 (급탕 0.0톤)</strong>
+                <span class="help-text" id="waterSummaryCost">수도 약 0원 · 급탕 보일러 월 약 0원</span>
+              </div>
+            </div>
+          </div>
+        </details>
 
         <details class="expert-box">
           <summary>설비 소비전력(W) · 효율 직접 지정 (선택 · 미입력 시 평수별 추정)</summary>

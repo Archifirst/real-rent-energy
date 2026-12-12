@@ -2,7 +2,13 @@
  * 실월세 Lab — 5단계 순차 위저드 & 분석 보고서 · 다중 매물 비교 컨트롤러
  */
 
-import { lookupCodeUValues } from '../data/building-codes.js';
+import {
+  DEFAULT_STATION_BY_ZONE,
+  KMA_WEATHER_STATIONS,
+  ORIENTATION_SOLAR_FACTORS,
+  lookupCodeUValues,
+  resolveWeatherProfile,
+} from '../data/building-codes.js';
 import {
   COOLING_SYSTEMS,
   DEFAULT_APPLIANCES,
@@ -11,14 +17,29 @@ import {
   LIFESTYLE_PRESETS,
   SAMPLE_LISTINGS,
   SPACE_TYPES,
+  calculateWaterAndHotWater,
   getAppliancePresetsForArea,
+  getDefaultWaterUsage,
   getRecommendedCoolingSystem,
 } from '../data/presets.js';
-import { extractSigunguCodeFromAddress, inferClimateZoneFromAddress } from '../data/regions.js';
+import {
+  extractSigunguCodeFromAddress,
+  inferClimateZoneFromAddress,
+  inferWeatherStationFromAddress,
+} from '../data/regions.js';
 import { generateEnergyPlusIdfSnippet, generateOpenStudioModelJson } from '../engine/openstudio-export.js';
-import { estimateWindowAreasByOrientation, runBuildingEnergySimulation } from '../engine/physics.js';
+import {
+  EIGHT_DIRECTIONS,
+  estimateWindowAreasByOrientation,
+  runBuildingEnergySimulation,
+} from '../engine/physics.js';
 import { generateRecommendations } from '../engine/recommendations.js';
-import { calculateRealRentCosts } from '../engine/tariffs.js';
+import {
+  calcCityGasBill,
+  calcDistrictHeatingBill,
+  calcWaterBill,
+  calculateRealRentCosts,
+} from '../engine/tariffs.js';
 import { evaluateUncertainty } from '../engine/uncertainty.js';
 import {
   lookupBuildingInfoByAddress,
@@ -63,6 +84,11 @@ const state = {
   appliances: initialPreset.appliances,
   appliancePresetLabel: initialPreset.tierLabel,
   appliancesCustomized: false,
+  waterUsage: getDefaultWaterUsage(
+    SAMPLE_LISTINGS[0].data.occupants,
+    SAMPLE_LISTINGS[0].data.spaceType
+  ),
+  waterUsageCustomized: false,
   coolingSystemCustomized: false,
   coolingAutoReason: getRecommendedCoolingSystem(
     SAMPLE_LISTINGS[0].data.spaceType,
@@ -207,12 +233,17 @@ function syncFormFromState() {
   $('propertyName').value = state.propertyName || '';
   $('address').value = state.address || '';
   $('step1AddressInput').value = state.address || '';
+  const weather = resolveWeatherProfile(state.weatherStation, state.climateZone);
+  state.weatherStation = weather.stationId;
+  state.climateZone = weather.climateZone;
+  if ($('weatherStation')) $('weatherStation').value = state.weatherStation;
   $('climateZone').value = state.climateZone || 'central2';
   $('monthlyRent').value = formatCommaNumber(state.monthlyRent ?? 0);
   $('deposit').value = formatCommaNumber(state.deposit ?? 0);
   $('managementFee').value = formatCommaNumber(state.managementFee ?? 0);
   $('internetFee').value = formatCommaNumber(state.internetFee ?? 0);
   $('includeWaterInMgmt').checked = Boolean(state.includeWaterInMgmt);
+  if ($('includeInternetInMgmt')) $('includeInternetInMgmt').checked = Boolean(state.includeInternetInMgmt);
   $('includeGasInMgmt').checked = Boolean(state.includeGasInMgmt);
   $('includeElectricInMgmt').checked = Boolean(state.includeElectricInMgmt);
   $('includeDepositOpportunityCost').checked = Boolean(state.includeDepositOpportunityCost);
@@ -229,10 +260,10 @@ function syncFormFromState() {
   $('glazingType').value = state.glazingType || 'auto';
 
   $('customWindowsEnabled').checked = Boolean(state.customWindowsEnabled);
-  $('winS').value = state.windowAreas?.S ?? 0;
-  $('winE').value = state.windowAreas?.E ?? 0;
-  $('winW').value = state.windowAreas?.W ?? 0;
-  $('winN').value = state.windowAreas?.N ?? 0;
+  for (const dir of EIGHT_DIRECTIONS) {
+    const el = $(`win${dir}`);
+    if (el) el.value = state.windowAreas?.[dir] ?? 0;
+  }
 
   $('heatingSystem').value = state.heatingSystem || 'gas_condensing';
   $('coolingSystem').value = state.coolingSystem || 'inverter_ac';
@@ -243,7 +274,15 @@ function syncFormFromState() {
 
   $('lifestylePreset').value = state.lifestylePreset || 'commuter';
   $('occupants').value = state.occupants ?? 1;
-  $('waterTonsPerMonth').value = state.waterTonsPerMonth ?? 6.0;
+  const waterDef = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
+  if (!state.waterUsage) state.waterUsage = waterDef;
+  if ($('showerPerDay')) $('showerPerDay').value = state.waterUsage.showerPerDay ?? waterDef.showerPerDay;
+  if ($('showerMinutes')) $('showerMinutes').value = state.waterUsage.showerMinutes ?? waterDef.showerMinutes;
+  if ($('dishwashPerDay')) $('dishwashPerDay').value = state.waterUsage.dishwashPerDay ?? waterDef.dishwashPerDay;
+  if ($('dishwashMinutes')) $('dishwashMinutes').value = state.waterUsage.dishwashMinutes ?? waterDef.dishwashMinutes;
+  if ($('laundryPerWeek')) $('laundryPerWeek').value = state.waterUsage.laundryPerWeek ?? waterDef.laundryPerWeek;
+  if ($('extraHotWaterTons')) $('extraHotWaterTons').value = state.waterUsage.extraHotWaterTons ?? 0;
+
   $('occupancyHoursPerDay').value = state.occupancyHoursPerDay ?? 12;
   $('heatingHoursPerDay').value = state.heatingHoursPerDay ?? 8;
   $('coolingHoursPerDay').value = state.coolingHoursPerDay ?? 6;
@@ -273,6 +312,18 @@ function applyAreaApplianceDefaults({ force = false } = {}) {
   state.appliancePresetLabel = preset.tierLabel;
   state.appliancesCustomized = false;
   renderApplianceList();
+}
+
+function applyDefaultWaterUsage({ force = false } = {}) {
+  if (!force && state.waterUsageCustomized) return;
+  state.waterUsage = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
+  state.waterUsageCustomized = false;
+  if ($('showerPerDay')) $('showerPerDay').value = state.waterUsage.showerPerDay;
+  if ($('showerMinutes')) $('showerMinutes').value = state.waterUsage.showerMinutes;
+  if ($('dishwashPerDay')) $('dishwashPerDay').value = state.waterUsage.dishwashPerDay;
+  if ($('dishwashMinutes')) $('dishwashMinutes').value = state.waterUsage.dishwashMinutes;
+  if ($('laundryPerWeek')) $('laundryPerWeek').value = state.waterUsage.laundryPerWeek;
+  if ($('extraHotWaterTons')) $('extraHotWaterTons').value = state.waterUsage.extraHotWaterTons;
 }
 
 function applySpaceCoolingDefault({ force = false } = {}) {
@@ -329,8 +380,25 @@ function updateFormHelperUI() {
   );
 
   $('pyeongBadge').textContent = `약 ${(areaM2 / 3.3058).toFixed(1)}평`;
-  const codeU = lookupCodeUValues(permitYear, state.climateZone, space.isCommercial);
+  const weather = resolveWeatherProfile(state.weatherStation, state.climateZone);
+  const codeU = lookupCodeUValues(permitYear, weather.climateZone, space.isCommercial);
   $('codeEraBadge').textContent = codeU.eraLabel.split('(')[0].trim();
+
+  if ($('internetFee')) {
+    $('internetFee').disabled = Boolean(state.includeInternetInMgmt);
+  }
+  if ($('internetIncludedBadge')) {
+    $('internetIncludedBadge').hidden = !state.includeInternetInMgmt;
+  }
+  if ($('kmaStationBadge')) {
+    $('kmaStationBadge').textContent = `기상청 ${weather.shortName}(${weather.stationCode})`;
+  }
+  if ($('kmaClimateStrip')) {
+    $('kmaClimateStrip').innerHTML = `
+      <span>기상청 1991~2020 평년 · <strong>${weather.stationName}</strong></span>
+      <span>연평균 <strong>${weather.annualMeanC}°C</strong> · 1월 ${weather.janTempC}°C · 8월 ${weather.augTempC}°C</span>
+    `;
+  }
 
   const floorMeta = FLOOR_POSITIONS[state.floorPosition] || FLOOR_POSITIONS.middle_floor;
   const pilotiPct = floorMeta.pilotiSupported ? Math.max(0, Math.min(100, Number(state.pilotiRatioPct) || 0)) : 0;
@@ -350,14 +418,14 @@ function updateFormHelperUI() {
     state.orientation,
     state.spaceType
   );
-  const customTotalWin =
-    (Number(state.windowAreas?.N) || 0) +
-    (Number(state.windowAreas?.E) || 0) +
-    (Number(state.windowAreas?.S) || 0) +
-    (Number(state.windowAreas?.W) || 0);
+  const formatDirList = (obj) =>
+    EIGHT_DIRECTIONS.filter((d) => Number(obj?.[d]) > 0)
+      .map((d) => `${ORIENTATION_SOLAR_FACTORS[d].label.replace('향', '')} ${Number(obj[d]).toFixed(1)}`)
+      .join(' · ') || '없음';
+  const customTotalWin = EIGHT_DIRECTIONS.reduce((acc, d) => acc + (Number(state.windowAreas?.[d]) || 0), 0);
   $('windowAutoSummary').textContent = state.customWindowsEnabled
-    ? `직접 입력 창면적: 총 ${customTotalWin.toFixed(1)}㎡`
-    : `자동 추정 창면적: 총 ${autoWin.total}㎡ (남 ${autoWin.S} · 동 ${autoWin.E} · 서 ${autoWin.W} · 북 ${autoWin.N}㎡)`;
+    ? `직접 입력 창면적: 총 ${customTotalWin.toFixed(1)}㎡ (${formatDirList(state.windowAreas)})`
+    : `자동 추정 창면적: 총 ${autoWin.total}㎡ (${formatDirList(autoWin)})`;
 
   const heatSys = HEATING_SYSTEMS[state.heatingSystem] || HEATING_SYSTEMS.gas_condensing;
   const coolSys = COOLING_SYSTEMS[state.coolingSystem] || COOLING_SYSTEMS.inverter_ac;
@@ -381,6 +449,51 @@ function updateFormHelperUI() {
   $('hvacHoursVal').textContent = `난방 ${state.heatingHoursPerDay}h · 냉방 ${state.coolingHoursPerDay}h`;
   $('heatingTempVal').textContent = `${state.heatingTempC}°C`;
   $('coolingTempVal').textContent = `${state.coolingTempC}°C`;
+
+  // 물 · 급탕(온수) 사용량 및 보일러 연동 미리보기 갱신
+  const waterInfo = calculateWaterAndHotWater(state.waterUsage, state.occupants ?? 1, state.spaceType);
+  state.waterTonsPerMonth = waterInfo.totalWaterTons;
+  if ($('showerTonsTag')) $('showerTonsTag').textContent = `월 ${waterInfo.showerTons.toFixed(1)}톤`;
+  if ($('dishwashTonsTag')) $('dishwashTonsTag').textContent = `월 ${waterInfo.dishwashTons.toFixed(1)}톤`;
+  if ($('laundryTonsTag')) $('laundryTonsTag').textContent = `월 ${waterInfo.laundryTons.toFixed(1)}톤`;
+  if ($('extraHotWaterTag')) {
+    $('extraHotWaterTag').textContent =
+      waterInfo.extraHotWaterTons > 0 ? `+${waterInfo.extraHotWaterTons.toFixed(1)}톤 반영` : '수도+보일러';
+  }
+  if ($('waterPresetBadge')) {
+    $('waterPresetBadge').textContent = state.waterUsageCustomized ? '사용자 수정됨' : `${state.occupants ?? 1}인 기본 세팅`;
+    $('waterPresetBadge').className = state.waterUsageCustomized ? 'auto-tag' : 'auto-tag verified';
+  }
+  if ($('waterPresetDesc')) {
+    $('waterPresetDesc').textContent = state.waterUsageCustomized
+      ? '직접 입력한 생활 물·급탕 패턴이 수도요금과 보일러 연료비에 반영 중입니다.'
+      : `거주 인원 ${state.occupants ?? 1}명 표준(샤워·설거지·세탁)이 자동 적용되었습니다.`;
+  }
+  if ($('waterSummaryTons')) {
+    $('waterSummaryTons').textContent = `총 ${waterInfo.totalWaterTons.toFixed(1)}톤 (급탕 ${waterInfo.hotWaterTons.toFixed(1)}톤)`;
+  }
+  if ($('waterSummaryDetail')) {
+    $('waterSummaryDetail').textContent = `화장실·세면 기본수 ${waterInfo.baseDomesticTons.toFixed(1)}톤 포함 · 급탕은 보일러 연료비에 자동 반영`;
+  }
+  if ($('waterSummaryCost')) {
+    const avgGroundC = weather.groundTempC.reduce((a, b) => a + b, 0) / weather.groundTempC.length;
+    const avgDhwThermalKwh = waterInfo.hotWaterTons * 1.163 * Math.max(10, 40 - avgGroundC) * 1.12;
+    const eff = state.heatingEfficiency > 0 ? Number(state.heatingEfficiency) : heatSys.efficiency;
+    const avgDhwFuelKwh = avgDhwThermalKwh / (heatSys.fuel === 'gas' || heatSys.fuel === 'district' ? eff : 0.92);
+    const estDhwWon =
+      heatSys.fuel === 'gas'
+        ? calcCityGasBill(avgDhwFuelKwh, weather.climateZone).totalWon
+        : heatSys.fuel === 'district'
+          ? calcDistrictHeatingBill(avgDhwFuelKwh, areaM2).totalWon
+          : Math.round(avgDhwFuelKwh * (space.isCommercial ? 145 : 175));
+    const waterWonText = state.includeWaterInMgmt
+      ? '수도 관리비 포함(0원)'
+      : `수도 약 ${formatWon(calcWaterBill(waterInfo.totalWaterTons).totalWon)}`;
+    const dhwWonText = state.includeGasInMgmt && heatSys.fuel !== 'electric'
+      ? '급탕 관리비 포함'
+      : `급탕 보일러 월 약 ${formatWon(estDhwWon)}`;
+    $('waterSummaryCost').textContent = `${waterWonText} · ${dhwWonText}`;
+  }
 
   const enabledApps = (state.appliances || []).filter((a) => a.enabled);
   const estMonthlyAppKwh = Math.round(
@@ -452,7 +565,7 @@ function runAnalysisAndRenderReport({ autoSave = true } = {}) {
   renderMonthDetailStrip(cost.monthlyBills[state.selectedMonthIndex] || cost.monthlyBills[0]);
   $('donutChartContainer').innerHTML = renderCostDonutChart(s);
 
-  $('envelopeSourceText').textContent = `${sim.envelope.climateZoneName} · ${sim.envelope.eraLabel.split('(')[0].trim()} · 열손실계수 H = ${sim.envelope.hTotalWPerK} W/K`;
+  $('envelopeSourceText').textContent = `기상청 평년 ${sim.envelope.weatherStationName}(${sim.envelope.weatherStationCode}, 연평균 ${sim.envelope.annualMeanTempC}°C) · ${sim.envelope.climateZoneName} · ${sim.envelope.eraLabel.split('(')[0].trim()} · 열손실계수 H = ${sim.envelope.hTotalWPerK} W/K`;
   $('heatLossContainer').innerHTML = renderHeatLossBars(sim.envelope.heatLossShares);
 
   const modernRef = lookupCodeUValues(2024, state.climateZone, SPACE_TYPES[state.spaceType]?.isCommercial);
@@ -667,9 +780,18 @@ function applyExtractedFields(extracted = {}) {
       state[k] = v;
     }
   });
-  if (extracted.address && !extracted.climateZone) {
-    const z = inferClimateZoneFromAddress(extracted.address);
-    if (z) state.climateZone = z;
+  if (extracted.address && !extracted.weatherStation) {
+    const matched = inferWeatherStationFromAddress(extracted.address);
+    if (matched) {
+      state.weatherStation = matched.station;
+      state.climateZone = matched.zone;
+    } else if (!extracted.climateZone) {
+      const z = inferClimateZoneFromAddress(extracted.address);
+      if (z) state.climateZone = z;
+    }
+  }
+  if (extracted.internetFee === 0 && extracted.includeInternetInMgmt === undefined) {
+    state.includeInternetInMgmt = true;
   }
   const gu = extractSigunguCodeFromAddress(state.address);
   if (gu && !$('sigunguCd').value) {
@@ -780,6 +902,8 @@ function bindEvents() {
     state.ledgerVerified = false;
     state.pilotiRatioUserTouched = true;
     state.appliancesCustomized = false;
+    state.waterUsageCustomized = false;
+    state.waterUsage = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
     state.coolingSystemCustomized = false;
     const preset = getAppliancePresetsForArea(state.areaM2, state.spaceType, state.floorPosition);
     state.appliances = preset.appliances;
@@ -1061,10 +1185,18 @@ function bindEvents() {
   $('step1AddressInput').addEventListener('input', (e) => {
     state.address = e.target.value;
     $('address').value = e.target.value;
-    const z = inferClimateZoneFromAddress(e.target.value);
-    if (z) {
-      state.climateZone = z;
-      $('climateZone').value = z;
+    const matched = inferWeatherStationFromAddress(e.target.value);
+    if (matched) {
+      state.weatherStation = matched.station;
+      state.climateZone = matched.zone;
+      if ($('weatherStation')) $('weatherStation').value = matched.station;
+      $('climateZone').value = matched.zone;
+    } else {
+      const z = inferClimateZoneFromAddress(e.target.value);
+      if (z) {
+        state.climateZone = z;
+        $('climateZone').value = z;
+      }
     }
     updateFormHelperUI();
   });
@@ -1130,9 +1262,17 @@ function bindEvents() {
           state.propertyName = picked.buildingName;
           $('propertyName').value = picked.buildingName;
         }
-        if (picked.climateZone) {
-          state.climateZone = picked.climateZone;
-          $('climateZone').value = picked.climateZone;
+        if (picked.address) {
+          const matched = inferWeatherStationFromAddress(picked.address);
+          if (matched) {
+            state.weatherStation = matched.station;
+            state.climateZone = matched.zone;
+            if ($('weatherStation')) $('weatherStation').value = matched.station;
+            $('climateZone').value = matched.zone;
+          } else if (picked.climateZone) {
+            state.climateZone = picked.climateZone;
+            $('climateZone').value = picked.climateZone;
+          }
         }
         if (picked.isApartment) {
           state.spaceType = 'apartment';
@@ -1184,7 +1324,8 @@ function bindEvents() {
   const directInputs = [
     ['propertyName', 'string'],
     ['address', 'address'],
-    ['climateZone', 'string'],
+    ['weatherStation', 'weatherStation'],
+    ['climateZone', 'climateZone'],
     ['monthlyRent', 'currency'],
     ['deposit', 'currency'],
     ['managementFee', 'currency'],
@@ -1204,8 +1345,7 @@ function bindEvents() {
     ['heatingEfficiency', 'nullableNumber'],
     ['coolingPowerW', 'nullableNumber'],
     ['coolingEfficiency', 'nullableNumber'],
-    ['occupants', 'number'],
-    ['waterTonsPerMonth', 'number'],
+    ['occupants', 'occupants'],
     ['occupancyHoursPerDay', 'number'],
     ['heatingHoursPerDay', 'number'],
     ['coolingHoursPerDay', 'number'],
@@ -1222,15 +1362,40 @@ function bindEvents() {
         state[id] = formatCurrencyInputInPlace(el);
       } else if (type === 'number') {
         state[id] = Number(el.value) || 0;
+      } else if (type === 'occupants') {
+        state.occupants = Math.max(1, Math.min(10, Number(el.value) || 1));
+        applyDefaultWaterUsage({ force: false });
       } else if (type === 'nullableNumber') {
         state[id] = el.value === '' ? null : Number(el.value);
+      } else if (type === 'weatherStation') {
+        state.weatherStation = el.value;
+        const st = KMA_WEATHER_STATIONS[el.value];
+        if (st) {
+          state.climateZone = st.climateZone;
+          $('climateZone').value = st.climateZone;
+        }
+      } else if (type === 'climateZone') {
+        state.climateZone = el.value;
+        const defSt = DEFAULT_STATION_BY_ZONE[el.value];
+        if (defSt) {
+          state.weatherStation = defSt;
+          if ($('weatherStation')) $('weatherStation').value = defSt;
+        }
       } else if (type === 'address') {
         state.address = el.value;
         $('step1AddressInput').value = el.value;
-        const z = inferClimateZoneFromAddress(el.value);
-        if (z) {
-          state.climateZone = z;
-          $('climateZone').value = z;
+        const matched = inferWeatherStationFromAddress(el.value);
+        if (matched) {
+          state.weatherStation = matched.station;
+          state.climateZone = matched.zone;
+          if ($('weatherStation')) $('weatherStation').value = matched.station;
+          $('climateZone').value = matched.zone;
+        } else {
+          const z = inferClimateZoneFromAddress(el.value);
+          if (z) {
+            state.climateZone = z;
+            $('climateZone').value = z;
+          }
         }
       } else if (type === 'spaceType') {
         state.spaceType = el.value;
@@ -1239,9 +1404,10 @@ function bindEvents() {
           state.tariffType = sp.tariffType;
           $('tariffType').value = sp.tariffType;
         }
-        // 건물 용도에 맞춰 에어컨(냉방 설비) 및 가전기구 기본값 자동 세팅
+        // 건물 용도에 맞춰 에어컨(냉방 설비)·가전기구·물사용 기본값 자동 세팅
         applySpaceCoolingDefault({ force: true });
         applyAreaApplianceDefaults({ force: false });
+        applyDefaultWaterUsage({ force: false });
       } else if (type === 'areaM2') {
         state.areaM2 = Number(el.value) || 0;
         applyAreaApplianceDefaults({ force: false });
@@ -1275,27 +1441,55 @@ function bindEvents() {
     });
   }
 
-  ['includeWaterInMgmt', 'includeGasInMgmt', 'includeElectricInMgmt', 'includeDepositOpportunityCost', 'customWindowsEnabled'].forEach(
-    (id) => {
-      $(id).addEventListener('change', (e) => {
-        state[id] = e.target.checked;
-        updateFormHelperUI();
-      });
-    }
-  );
-
   [
-    ['winS', 'S'],
-    ['winE', 'E'],
-    ['winW', 'W'],
-    ['winN', 'N'],
-  ].forEach(([elId, dir]) => {
-    $(elId).addEventListener('input', (e) => {
+    'includeWaterInMgmt',
+    'includeInternetInMgmt',
+    'includeGasInMgmt',
+    'includeElectricInMgmt',
+    'includeDepositOpportunityCost',
+    'customWindowsEnabled',
+  ].forEach((id) => {
+    $(id)?.addEventListener('change', (e) => {
+      state[id] = e.target.checked;
+      updateFormHelperUI();
+    });
+  });
+
+  EIGHT_DIRECTIONS.forEach((dir) => {
+    const el = $(`win${dir}`);
+    if (!el) return;
+    el.addEventListener('input', (e) => {
+      if (!state.windowAreas) state.windowAreas = {};
       state.windowAreas[dir] = Math.max(0, Number(e.target.value) || 0);
       state.customWindowsEnabled = true;
       $('customWindowsEnabled').checked = true;
       updateFormHelperUI();
     });
+  });
+
+  // 물 · 급탕(온수) 생활 패턴 입력 바인딩
+  [
+    ['showerPerDay', 12],
+    ['showerMinutes', 60],
+    ['dishwashPerDay', 12],
+    ['dishwashMinutes', 45],
+    ['laundryPerWeek', 21],
+    ['extraHotWaterTons', 30],
+  ].forEach(([fieldId, maxVal]) => {
+    $(fieldId)?.addEventListener('input', (e) => {
+      if (!state.waterUsage) {
+        state.waterUsage = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
+      }
+      state.waterUsage[fieldId] = Math.min(maxVal, Math.max(0, Number(e.target.value) || 0));
+      state.waterUsageCustomized = true;
+      state.activeSampleId = null;
+      updateFormHelperUI();
+    });
+  });
+
+  $('btnResetWaterDefaults')?.addEventListener('click', () => {
+    applyDefaultWaterUsage({ force: true });
+    updateFormHelperUI();
   });
 
   $('lifestylePreset').addEventListener('change', (e) => {
