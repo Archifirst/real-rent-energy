@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>실월세 Lab — 건물 에너지 기반 실질 월세 시뮬레이터</title>
-  <meta name="description" content="건축물 단열성능(열관류율)·층 위치(필로티 걸침·반지하·옥탑)·냉난방 설비·2026 누진제 요금을 반영해 실질 월세를 정밀 추정하는 웹 앱" />
+  <title>실월세 Lab — 진짜 월세 계산기</title>
+  <meta name="description" content="월세·관리비·단열성능·층 위치·2026 공과금 누진제를 반영해 실질 월세를 분석하는 웹 앱" />
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230F172A'/%3E%3Cstop offset='100%25' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cpath d='M9.5 19.5L20 10.5L30.5 19.5V29.5C30.5 30.6 29.6 31.5 28.5 31.5H11.5C10.4 31.5 9.5 30.6 9.5 29.5V19.5Z' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M14.5 19L16.5 27.2L20 20.6L23.5 27.2L25.5 19M13.5 22.8H26.5M14.2 25.1H25.8' fill='none' stroke='%23FFFFFF' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="./css/styles.css" />
@@ -14,198 +15,208 @@
   <!-- 상단 헤더 -->
   <header class="app-header">
     <div class="header-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">實</div>
+      <a href="#top" class="brand" id="brandHomeBtn" aria-label="실월세 Lab 처음으로">
+        <svg class="brand-logo" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+          <defs>
+            <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0F172A" />
+              <stop offset="55%" stop-color="#1E3A8A" />
+              <stop offset="100%" stop-color="#2563EB" />
+            </linearGradient>
+          </defs>
+          <rect width="40" height="40" rx="11" fill="url(#brandGrad)" />
+          <path d="M9.5 19.2L20 10.2L30.5 19.2V29.3C30.5 30.5 29.5 31.5 28.3 31.5H11.7C10.5 31.5 9.5 30.5 9.5 29.3V19.2Z"
+            fill="rgba(255,255,255,0.08)" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round" />
+          <path d="M14.6 19.2L16.5 26.8L20 20.6L23.5 26.8L25.4 19.2"
+            fill="none" stroke="#FFFFFF" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
+          <line x1="13.8" y1="22.5" x2="26.2" y2="22.5" stroke="#93C5FD" stroke-width="1.65" stroke-linecap="round" />
+          <line x1="14.4" y1="24.9" x2="25.6" y2="24.9" stroke="#93C5FD" stroke-width="1.65" stroke-linecap="round" />
+        </svg>
         <div>
-          <h1 class="brand-title">실월세 Lab</h1>
-          <p class="brand-sub">건물 물리·열관류율(ISO 52016) × 2026 공과금 누진제 기반 실질 월세 시뮬레이터</p>
+          <span class="brand-title">실월세 Lab</span>
+          <span class="brand-sub">숨은 관리비·공과금까지 계산하는 진짜 월세</span>
         </div>
-      </div>
+      </a>
+
       <div class="header-actions">
-        <button type="button" class="btn btn-soft" id="btnSaveCompare">매물 비교함에 저장</button>
-        <button type="button" class="btn" id="btnOpenExport">OpenStudio / IDF 내보내기</button>
-        <button type="button" class="btn btn-dark" id="btnOpenSettings">API 설정 (Gemini·건축물대장)</button>
+        <button type="button" class="btn btn-soft" id="btnOpenHistoryDrawer">
+          비교함 <span class="count-badge tabular" id="headerCompareCount">0</span>
+        </button>
+        <button type="button" class="btn" id="btnOpenSettings">API 설정</button>
       </div>
     </div>
   </header>
 
-  <!-- 샘플 매물 빠른 체험 바 -->
-  <section class="sample-strip" aria-label="샘플 매물 빠른 불러오기">
-    <div class="sample-strip-inner">
-      <span class="sample-strip-label">빠른 체험 샘플</span>
-      <div class="sample-pills" id="samplePillsContainer"></div>
-    </div>
-  </section>
+  <!-- 순차 진행 스텝퍼 -->
+  <nav class="stepper-bar" aria-label="진행 단계">
+    <ol class="stepper-list" id="stepperList">
+      <li><button type="button" class="stepper-item active" data-step="1"><span class="stepper-num">1</span><span class="stepper-label">입력 방식</span></button></li>
+      <li><button type="button" class="stepper-item" data-step="2"><span class="stepper-num">2</span><span class="stepper-label">계약·건물</span></button></li>
+      <li><button type="button" class="stepper-item" data-step="3"><span class="stepper-num">3</span><span class="stepper-label">층·창호</span></button></li>
+      <li><button type="button" class="stepper-item" data-step="4"><span class="stepper-num">4</span><span class="stepper-label">설비·생활</span></button></li>
+      <li><button type="button" class="stepper-item" data-step="5"><span class="stepper-num">5</span><span class="stepper-label">분석 보고서</span></button></li>
+    </ol>
+  </nav>
 
-  <!-- 메인 2컬럼 워크스페이스 -->
-  <main class="main-layout">
-    <!-- 좌측: 입력 패널 -->
-    <div class="input-column">
-      <!-- STEP 1: 매물 스크린샷·텍스트·링크·건축물대장·도면 -->
-      <section class="card" aria-labelledby="sec1Title">
-        <div class="card-header">
-          <div>
-            <span class="step-badge">STEP 1 · 자동 불러오기 (선택)</span>
-            <h2 class="card-title" id="sec1Title">매물 캡처(네이버·직방·당근) · 텍스트 · 건축 도면</h2>
-            <p class="card-desc">네이버 부동산 등 보안 차단 사이트는 화면 캡처를 <strong>Ctrl+V 붙여넣기</strong>하거나 사진만 올리면 AI가 2초 만에 입력합니다.</p>
-          </div>
+  <!-- 메인 컨테이너 -->
+  <main class="wizard-shell" id="top">
+    <!-- ==================== STEP 1: 입력 방식 선택 ==================== -->
+    <section class="step-view active" id="step-1" aria-labelledby="step1Heading">
+      <div class="step-card">
+        <div class="step-head">
+          <span class="step-kicker">STEP 1 / 4</span>
+          <h1 class="step-heading" id="step1Heading">어떻게 매물 정보를 입력할까요?</h1>
+          <p class="step-lead">원하는 방식을 선택하세요. 비워둔 항목은 한국 평균값이 자동 적용됩니다.</p>
         </div>
 
-        <!-- 1순위 권장: 매물 스크린샷 붙여넣기 / 업로드 존 -->
-        <div class="screenshot-zone" id="screenshotDropZone" tabindex="0" role="region" aria-label="매물 스크린샷 붙여넣기 영역">
-          <div class="screenshot-zone-body">
-            <div class="screenshot-zone-text">
-              <span class="rec-mini-badge">추천 · 봇 차단 0%</span>
-              <strong>매물 화면 스크린샷 붙여넣기 (Ctrl+V) 또는 사진 선택</strong>
-              <span>네이버 부동산·직방·당근·피터팬·중개인 카톡 캡처를 올리면 월세·관리비·전용면적·층수·향·준공년도를 AI가 자동 입력합니다.</span>
-            </div>
-            <div style="display:flex; gap:8px; align-items:center; flex-shrink:0;">
-              <input type="file" id="screenshotFile" accept="image/*" hidden />
-              <button type="button" class="btn btn-primary btn-sm" id="btnUploadScreenshot">캡처 사진 선택</button>
-            </div>
-          </div>
-          <div id="screenshotPreviewWrap" class="screenshot-preview-wrap" hidden>
-            <img id="screenshotPreviewImg" alt="업로드된 매물 스크린샷 미리보기" />
-            <span id="screenshotPreviewMeta" class="help-text"></span>
-          </div>
+        <div class="method-grid" role="radiogroup" aria-label="정보 입력 방식 선택">
+          <button type="button" class="method-card" data-method="manual" aria-pressed="false">
+            <span class="method-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </span>
+            <strong class="method-title">직접 입력</strong>
+            <span class="method-desc">월세·면적·층수를 바로 입력</span>
+          </button>
+
+          <button type="button" class="method-card active" data-method="screenshot" aria-pressed="true">
+            <span class="method-badge">추천</span>
+            <span class="method-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            </span>
+            <strong class="method-title">화면 캡처 자동 입력</strong>
+            <span class="method-desc">네이버·직방 캡처 붙여넣기</span>
+          </button>
+
+          <button type="button" class="method-card" data-method="link" aria-pressed="false">
+            <span class="method-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            </span>
+            <strong class="method-title">매물 링크 · 텍스트</strong>
+            <span class="method-desc">URL 또는 복사한 설명 입력</span>
+          </button>
+
+          <button type="button" class="method-card" data-method="ledger" aria-pressed="false">
+            <span class="method-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9h1"/><path d="M9 13h1"/><path d="M9 17h1"/></svg>
+            </span>
+            <strong class="method-title">주소 · 건축물대장</strong>
+            <span class="method-desc">주소로 준공년도·구조 조회</span>
+          </button>
         </div>
 
-        <div class="form-grid" style="margin-top:12px;">
-          <div class="field full">
-            <label for="listingText">
-              매물 설명 텍스트 붙여넣기 (네이버 부동산 복사 텍스트 전용 지원)
-            </label>
-            <textarea id="listingText" placeholder="예: 서울 관악구 신림동 월세 1,000/60 관리비 7만(수도, 인터넷 포함) 공급/전용 33.1㎡/24.5㎡ 해당층/총층 2/5층 사용승인일 2014.05.12 방향 남향(거실 기준) 필로티"></textarea>
-            <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm btn-soft" id="btnParseText">텍스트 자동 추출</button>
-              <button type="button" class="btn btn-sm" id="btnParseWithGemini">Gemini AI 정밀 추출</button>
+        <div class="method-panels">
+          <div class="method-panel" id="panel-manual" hidden>
+            <div class="panel-soft-box">
+              <strong>바로 시작할 준비가 되었습니다</strong>
+              <p>월세·관리비·전용면적·층수만 입력해도 30초 안에 실질 월세 보고서를 받을 수 있습니다.</p>
             </div>
           </div>
 
-          <div class="field full">
-            <label for="listingUrl">
-              부동산 매물 링크 (공개 메타데이터 지원 사이트용)
-              <span class="auto-tag" id="platformTag">링크 대기</span>
-            </label>
-            <div class="input-row">
-              <input type="url" id="listingUrl" class="input" placeholder="https://new.land.naver.com/... (보안 차단 시 위 캡처/텍스트를 이용하세요)" />
-              <button type="button" class="btn" id="btnFetchUrl">링크 조회</button>
+          <div class="method-panel active" id="panel-screenshot">
+            <div class="screenshot-zone" id="screenshotDropZone" tabindex="0" role="region" aria-label="매물 스크린샷 붙여넣기 영역">
+              <div class="screenshot-zone-body">
+                <div class="screenshot-zone-text">
+                  <strong>매물 화면 캡처를 Ctrl+V로 붙여넣거나 사진을 선택하세요</strong>
+                  <span>네이버 부동산·직방·당근·카톡 캡처에서 가격·면적·층수·향·준공년도를 AI가 자동 추출합니다.</span>
+                </div>
+                <div style="display:flex; gap:8px; flex-shrink:0;">
+                  <input type="file" id="screenshotFile" accept="image/*" hidden />
+                  <button type="button" class="btn btn-primary" id="btnUploadScreenshot">캡처 사진 선택</button>
+                </div>
+              </div>
+              <div id="screenshotPreviewWrap" class="screenshot-preview-wrap" hidden>
+                <img id="screenshotPreviewImg" alt="업로드된 매물 스크린샷 미리보기" />
+                <span id="screenshotPreviewMeta" class="help-text"></span>
+              </div>
             </div>
+          </div>
+
+          <div class="method-panel" id="panel-link" hidden>
+            <div class="form-grid">
+              <div class="field full">
+                <label for="listingUrl">매물 링크 <span class="auto-tag" id="platformTag">링크 대기</span></label>
+                <div class="input-row">
+                  <input type="url" id="listingUrl" class="input" placeholder="https://..." />
+                  <button type="button" class="btn btn-soft" id="btnFetchUrl">링크 조회</button>
+                </div>
+              </div>
+              <div class="field full">
+                <label for="listingText">매물 설명 붙여넣기</label>
+                <textarea id="listingText" placeholder="네이버·직방 매물 정보를 복사해 붙여넣으세요 (예: 월세 1,000/60 관리비 7만 전용 24.5㎡ 2/5층 2014년 남향)"></textarea>
+                <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-soft" id="btnParseText">빠른 자동 추출</button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btnParseWithGemini">Gemini AI 추출</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="method-panel" id="panel-ledger" hidden>
+            <div class="field full">
+              <label for="step1AddressInput">주소 검색 및 건물정보 불러오기 <span class="auto-tag" id="ledgerBadge">미조회</span></label>
+              <div class="input-row address-action-row">
+                <input type="text" id="step1AddressInput" class="input" placeholder="도로명 또는 지번 주소 입력 (예: 서울 관악구 신림동 1422-10)" />
+                <button type="button" class="btn btn-soft" id="btnSearchAddress">주소 검색</button>
+                <button type="button" class="btn btn-primary" id="btnLookupAddress">건물정보 조회</button>
+              </div>
+            </div>
+            <details class="expert-box" style="margin-top:10px;">
+              <summary>법정동코드 · 지번 직접 입력 (고급)</summary>
+              <div class="expert-body">
+                <div class="form-grid-4">
+                  <div class="field"><label for="sigunguCd">시군구(5)</label><input type="text" id="sigunguCd" class="input tabular" maxlength="5" placeholder="11620" /></div>
+                  <div class="field"><label for="bjdongCd">법정동(5)</label><input type="text" id="bjdongCd" class="input tabular" maxlength="5" placeholder="10200" /></div>
+                  <div class="field"><label for="bun">번지</label><input type="text" id="bun" class="input tabular" maxlength="4" placeholder="0012" /></div>
+                  <div class="field"><label for="ji">호</label><input type="text" id="ji" class="input tabular" maxlength="4" placeholder="0000" /></div>
+                </div>
+                <div style="margin-top:8px; display:flex; justify-content:flex-end;">
+                  <button type="button" class="btn btn-sm btn-soft" id="btnQueryLedger">대장 직접 조회</button>
+                </div>
+              </div>
+            </details>
+            <div id="addressLookupStatus" class="status-banner" hidden></div>
           </div>
         </div>
 
         <div id="importStatus" class="status-banner" hidden></div>
 
-        <!-- 건축 도면 업로드 (도면 최우선 열관류율 반영) -->
-        <div class="upload-zone" style="margin-top:12px;">
-          <div class="upload-zone-info">
-            <strong>건축 도면 / 평면도 / 에너지절약계획서 (도면 실측값 최우선 반영)</strong>
-            <span>이미지(PNG/JPG) 또는 PDF를 올리면 Gemini 멀티모달 AI가 단열·창호·필로티 구조를 판독합니다.</span>
-          </div>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <input type="file" id="blueprintFile" accept="image/*,application/pdf" hidden />
-            <button type="button" class="btn btn-sm btn-primary" id="btnUploadBlueprint">도면 업로드·분석</button>
-          </div>
+        <div class="sample-bar">
+          <span class="sample-bar-title">샘플로 체험하기</span>
+          <div class="sample-pills" id="samplePillsContainer"></div>
         </div>
-        <div id="blueprintStatus" class="status-banner" hidden></div>
 
-        <!-- 건축물대장 & 도면 수동 열관류율 오버라이드 -->
-        <details class="expert-box">
-          <summary>건축물대장(건축HUB) 실조회 및 도면 열관류율(U-value) 직접 입력</summary>
-          <div class="expert-body">
-            <div class="form-grid-4">
-              <div class="field">
-                <label for="sigunguCd">시군구코드(5)</label>
-                <input type="text" id="sigunguCd" class="input tabular" maxlength="5" placeholder="예: 11620" />
-              </div>
-              <div class="field">
-                <label for="bjdongCd">법정동코드(5)</label>
-                <input type="text" id="bjdongCd" class="input tabular" maxlength="5" placeholder="예: 10200" />
-              </div>
-              <div class="field">
-                <label for="bun">번지(본번)</label>
-                <input type="text" id="bun" class="input tabular" maxlength="4" placeholder="0012" />
-              </div>
-              <div class="field">
-                <label for="ji">호(부번)</label>
-                <input type="text" id="ji" class="input tabular" maxlength="4" placeholder="0000" />
-              </div>
-            </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
-              <span class="help-text">국토교통부 건축HUB <code>BldRgstHubService</code> 공식 API 연동</span>
-              <button type="button" class="btn btn-sm btn-soft" id="btnQueryLedger">건축물대장 조회</button>
-            </div>
-            <div id="ledgerStatus" class="status-banner" hidden></div>
+        <div class="step-footer">
+          <span class="step-footer-hint">입력을 건너뛰고 다음 단계에서 직접 적을 수 있어요.</span>
+          <button type="button" class="btn btn-primary btn-lg" data-next-step="2">다음: 계약·건물 정보 →</button>
+        </div>
+      </div>
+    </section>
 
-            <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;" />
-
-            <label class="check-item" style="margin-bottom:10px;">
-              <input type="checkbox" id="blueprintOverrideEnabled" />
-              <span>도면 실측 열관류율(W/㎡·K) 최우선 적용 (법규 추정치 대신 사용)</span>
-            </label>
-            <div class="form-grid-4" id="blueprintUInputs">
-              <div class="field">
-                <label for="bpWallU">외벽 U</label>
-                <input type="number" step="0.01" min="0.08" max="3.0" id="bpWallU" class="input tabular" placeholder="0.24" />
-              </div>
-              <div class="field">
-                <label for="bpRoofU">지붕 U</label>
-                <input type="number" step="0.01" min="0.08" max="2.5" id="bpRoofU" class="input tabular" placeholder="0.18" />
-              </div>
-              <div class="field">
-                <label for="bpFloorU">바닥 U</label>
-                <input type="number" step="0.01" min="0.08" max="2.5" id="bpFloorU" class="input tabular" placeholder="0.22" />
-              </div>
-              <div class="field">
-                <label for="bpWindowU">창호 U</label>
-                <input type="number" step="0.05" min="0.5" max="6.0" id="bpWindowU" class="input tabular" placeholder="1.40" />
-              </div>
-            </div>
-          </div>
-        </details>
-      </section>
-
-      <!-- STEP 2: 월세·관리비·건물 기본정보 -->
-      <section class="card" aria-labelledby="sec2Title">
-        <div class="card-header">
-          <div>
-            <span class="step-badge">STEP 2 · 핵심 기본정보</span>
-            <h2 class="card-title" id="sec2Title">계약 조건 및 건물 기본 사양</h2>
-            <p class="card-desc">월세·관리비·면적·허가(준공)년도만 맞춰도 즉시 실질 월세가 계산됩니다.</p>
-          </div>
+    <!-- ==================== STEP 2: 계약 조건 & 건물 기본정보 ==================== -->
+    <section class="step-view" id="step-2" aria-labelledby="step2Heading" hidden>
+      <div class="step-card">
+        <div class="step-head">
+          <span class="step-kicker">STEP 2 / 4</span>
+          <h2 class="step-heading" id="step2Heading">계약 조건과 건물 기본정보</h2>
+          <p class="step-lead">월세·관리비·전용면적·준공년도만 맞춰도 기본 계산이 완성됩니다.</p>
         </div>
 
         <div class="form-grid">
-          <div class="field full">
-            <label for="address">
-              소재지 주소 (도로명·지번 주소 검색 및 건물정보 자동 불러오기)
-              <span class="auto-tag" id="ledgerBadge">미조회</span>
-            </label>
-            <div class="input-row address-action-row">
-              <input type="text" id="address" class="input" placeholder="예: 서울특별시 관악구 신림동 1422-10 또는 도로명주소 입력" />
-              <button type="button" class="btn btn-soft" id="btnSearchAddress">주소 검색</button>
-              <button type="button" class="btn btn-primary" id="btnLookupAddress">건물정보 불러오기</button>
-            </div>
-            <div id="addressLookupStatus" class="status-banner" hidden></div>
-          </div>
-
           <div class="field">
             <label for="propertyName">매물 별칭 / 건물명</label>
-            <input type="text" id="propertyName" class="input" placeholder="예: 관악구 신림동 필로티 2층 원룸" />
+            <input type="text" id="propertyName" class="input" placeholder="예: 신림동 필로티 2층 원룸" />
           </div>
 
           <div class="field">
-            <label for="climateZone">에너지절약설계기준 기후권역</label>
-            <select id="climateZone">
-              <option value="central1">중부1지역 (강원·경기북부 한랭지)</option>
-              <option value="central2" selected>중부2지역 (서울·수도권·충청)</option>
-              <option value="southern">남부지역 (부산·대구·광주·경남/전라)</option>
-              <option value="jeju">제주지역</option>
-            </select>
+            <label for="address">소재지 주소</label>
+            <div class="input-row">
+              <input type="text" id="address" class="input" placeholder="예: 서울 관악구 신림동" />
+              <button type="button" class="btn btn-sm btn-soft" id="btnSearchAddressStep2">검색</button>
+            </div>
           </div>
 
           <div class="field">
-            <label for="monthlyRent">명목 월세</label>
+            <label for="monthlyRent">월세</label>
             <div class="input-unit-wrap">
               <input type="number" id="monthlyRent" class="input tabular" min="0" step="10000" />
               <span class="input-unit">원</span>
@@ -221,7 +232,7 @@
           </div>
 
           <div class="field">
-            <label for="managementFee">고정 관리비 (공용)</label>
+            <label for="managementFee">고정 관리비</label>
             <div class="input-unit-wrap">
               <input type="number" id="managementFee" class="input tabular" min="0" step="5000" />
               <span class="input-unit">원</span>
@@ -229,7 +240,7 @@
           </div>
 
           <div class="field">
-            <label for="internetFee">인터넷·TV·기타 고정비</label>
+            <label for="internetFee">인터넷·기타 고정비</label>
             <div class="input-unit-wrap">
               <input type="number" id="internetFee" class="input tabular" min="0" step="1000" />
               <span class="input-unit">원</span>
@@ -238,30 +249,11 @@
 
           <div class="field full">
             <div class="check-row">
-              <label class="check-item"><input type="checkbox" id="includeWaterInMgmt" /> 수도료 관리비 포함</label>
-              <label class="check-item"><input type="checkbox" id="includeGasInMgmt" /> 가스/난방비 관리비 포함</label>
-              <label class="check-item"><input type="checkbox" id="includeElectricInMgmt" /> 전기료 관리비 포함</label>
-              <label class="check-item"><input type="checkbox" id="includeDepositOpportunityCost" /> 보증금 기회비용 합산 (연 <span id="convRateLabel">4.5</span>%)</label>
+              <label class="check-item"><input type="checkbox" id="includeWaterInMgmt" /> 수도 포함</label>
+              <label class="check-item"><input type="checkbox" id="includeGasInMgmt" /> 가스 포함</label>
+              <label class="check-item"><input type="checkbox" id="includeElectricInMgmt" /> 전기 포함</label>
+              <label class="check-item"><input type="checkbox" id="includeDepositOpportunityCost" /> 보증금 기회비용(연 4.5%) 합산</label>
             </div>
-          </div>
-
-          <div class="field">
-            <label for="spaceType">공간 유형 (평균 창면적비 연동)</label>
-            <select id="spaceType">
-              <option value="studio">원룸 / 다가구</option>
-              <option value="tworoom">투룸 / 빌라 / 다세대</option>
-              <option value="officetel">오피스텔 (통창 비중 높음)</option>
-              <option value="apartment">아파트</option>
-              <option value="commercial">소형 상가 / 사무실</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label for="tariffType">전기요금 계약 종별</label>
-            <select id="tariffType">
-              <option value="residential">주택용 저압 (3단계 누진제)</option>
-              <option value="commercial">일반용(갑) I 저압 (상가·사무실)</option>
-            </select>
           </div>
 
           <div class="field">
@@ -273,146 +265,172 @@
           </div>
 
           <div class="field">
-            <label for="permitYear">건축 허가 / 준공년도 <span class="auto-tag" id="codeEraBadge">법규 기준</span></label>
+            <label for="permitYear">허가 · 준공년도 <span class="auto-tag" id="codeEraBadge">법규 기준</span></label>
             <div class="input-unit-wrap">
               <input type="number" id="permitYear" class="input tabular" min="1960" max="2028" step="1" />
               <span class="input-unit">년</span>
             </div>
           </div>
-        </div>
-      </section>
 
-      <!-- STEP 3: 층 위치(필로티 걸침), 향, 창호 면적 -->
-      <section class="card" aria-labelledby="sec3Title">
-        <div class="card-header">
-          <div>
-            <span class="step-badge">STEP 3 · 수직 위치 · 필로티 · 창호</span>
-            <h2 class="card-title" id="sec3Title">층 경계조건 및 방위·창호 성능</h2>
-            <p class="card-desc">반지하·1층·필로티 걸침 비율·최상층·옥탑 여부가 겨울 난방비의 30% 이상을 좌우합니다.</p>
+          <div class="field">
+            <label for="spaceType">공간 유형</label>
+            <select id="spaceType">
+              <option value="studio">원룸 / 다가구</option>
+              <option value="tworoom">투룸 / 빌라 / 다세대</option>
+              <option value="officetel">오피스텔</option>
+              <option value="apartment">아파트</option>
+              <option value="commercial">소형 상가 / 사무실</option>
+            </select>
           </div>
-          <button type="button" class="btn btn-sm btn-soft" id="btnOpenSectionGuide">단면도 팝업 보기</button>
+
+          <div class="field">
+            <label for="climateZone">기후권역</label>
+            <select id="climateZone">
+              <option value="central1">중부1 (강원·경기북부)</option>
+              <option value="central2" selected>중부2 (서울·수도권·충청)</option>
+              <option value="southern">남부 (부산·대구·광주 등)</option>
+              <option value="jeju">제주</option>
+            </select>
+          </div>
+
+          <div class="field full">
+            <label for="tariffType">전기요금 계약 종별</label>
+            <select id="tariffType">
+              <option value="residential">주택용 저압 (3단계 누진제)</option>
+              <option value="commercial">일반용(갑) I 저압 (상가·사무실)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="step-footer">
+          <button type="button" class="btn" data-prev-step="1">← 이전</button>
+          <button type="button" class="btn btn-primary btn-lg" data-next-step="3">다음: 층·창호 조건 →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 3: 층 위치(필로티)·방위·창호 ==================== -->
+    <section class="step-view" id="step-3" aria-labelledby="step3Heading" hidden>
+      <div class="step-card">
+        <div class="step-head step-head-row">
+          <div>
+            <span class="step-kicker">STEP 3 / 4</span>
+            <h2 class="step-heading" id="step3Heading">어느 층, 어떤 창호인가요?</h2>
+            <p class="step-lead">필로티·반지하·최상층 여부가 겨울 난방비를 크게 좌우합니다.</p>
+          </div>
+          <button type="button" class="btn btn-sm btn-soft" id="btnOpenSectionGuide">단면도 팝업</button>
         </div>
 
         <div class="form-grid">
           <div class="field">
             <label for="floorPosition">
-              해당 실(Unit)의 수직 위치
-              <button type="button" class="help-pill-btn" id="btnOpenSectionInline" aria-label="층 위치 단면도 설명 팝업 열기">? 단면도</button>
+              층 위치
+              <button type="button" class="help-pill-btn" id="btnOpenSectionInline">? 단면도</button>
             </label>
             <select id="floorPosition">
               <option value="semi_basement">반지하 / 지하층</option>
-              <option value="first_floor">1층 (지면 · 지하주차장 위)</option>
-              <option value="piloti_second">필로티 위 2층 (부분 걸침 비율 설정)</option>
-              <option value="middle_floor">중간층 (상·하부 모두 세대 있음)</option>
-              <option value="top_floor">최상층 (바로 위 지붕/옥상)</option>
-              <option value="rooftop">옥탑층 (지붕 + 사방 외기 노출)</option>
+              <option value="first_floor">1층 (지면·지하주차장 위)</option>
+              <option value="piloti_second">필로티 위 2층 (걸침 비율 설정)</option>
+              <option value="middle_floor">중간층 (위·아래 세대 있음)</option>
+              <option value="top_floor">최상층 (바로 위 지붕)</option>
+              <option value="rooftop">옥탑층 (지붕·4면 노출)</option>
             </select>
           </div>
 
           <div class="field">
-            <label for="exposedWallCount">외기에 접한 벽면 수</label>
+            <label for="exposedWallCount">외기 접면 벽면 수</label>
             <select id="exposedWallCount">
-              <option value="1">1면 (양옆·뒤 모두 인접세대)</option>
-              <option value="2" selected>2면 (코너 세대 / 일반 원·투룸)</option>
-              <option value="3">3면 (건물 끝·돌출형)</option>
-              <option value="4">4면 (단독·옥탑형)</option>
+              <option value="1">1면 (양옆 인접세대)</option>
+              <option value="2" selected>2면 (일반 코너·원룸)</option>
+              <option value="3">3면 (건물 끝 세대)</option>
+              <option value="4">4면 (단독·옥탑)</option>
             </select>
           </div>
 
           <div class="field full">
             <div class="floor-desc-strip" id="floorPositionDesc"></div>
-            <!-- 필로티 걸침 비율 / 면적 조절 패널 -->
             <div class="piloti-panel" id="pilotiPanel" hidden>
-              <div class="piloti-panel-title">필로티(주차장 외기) 하부 걸침 비율 설정</div>
+              <div class="piloti-panel-title">필로티 외기 노출 비율</div>
               <div class="range-wrap">
                 <div class="range-header">
-                  <span>바닥 중 외기(필로티)에 노출된 비율</span>
-                  <span class="range-value tabular" id="pilotiRatioText">60% (14.4㎡ 노출)</span>
+                  <span>주차장 천장 위에 걸친 바닥 비율</span>
+                  <span class="range-value tabular" id="pilotiRatioText">60% (14.4㎡)</span>
                 </div>
                 <input type="range" id="pilotiRatioPct" min="0" max="100" step="5" value="60" />
               </div>
-              <span class="help-text">예: 절반만 주차장 천장 위이고 나머지는 아래 세대 위라면 50%로 맞추세요.</span>
             </div>
           </div>
 
           <div class="field">
             <label for="orientation">주 창호 방위 (향)</label>
             <select id="orientation">
-              <option value="S">남향 (겨울 채광 최적)</option>
+              <option value="S">남향</option>
               <option value="SE">남동향</option>
-              <option value="SW">남서향 (여름 오후 일사 주의)</option>
+              <option value="SW">남서향</option>
               <option value="E">동향</option>
-              <option value="W">서향 (여름 서향열 높음)</option>
+              <option value="W">서향</option>
               <option value="NE">북동향</option>
               <option value="NW">북서향</option>
-              <option value="N">북향 (겨울 채광 부족)</option>
+              <option value="N">북향</option>
             </select>
           </div>
 
           <div class="field">
             <label for="glazingType">창호 유리 사양</label>
             <select id="glazingType">
-              <option value="auto">허가년도 법규 기준 자동 추정</option>
-              <option value="single">단판유리 (구축 알루미늄/목재창)</option>
-              <option value="double_old">일반 복층유리 (구형 이중창/PVC)</option>
-              <option value="double_pvc">일반 복층 이중창 (기밀 양호)</option>
-              <option value="lowe_double">로이(Low-E) 복층 + 아르곤</option>
-              <option value="lowe_triple">로이(Low-E) 삼중 시스템창호</option>
+              <option value="auto">준공년도 법규 기준 자동</option>
+              <option value="single">단판유리 (구축)</option>
+              <option value="double_old">일반 복층유리 (구형)</option>
+              <option value="double_pvc">일반 복층 이중창</option>
+              <option value="lowe_double">로이(Low-E) 복층</option>
+              <option value="lowe_triple">로이(Low-E) 삼중 시스템창</option>
             </select>
           </div>
         </div>
 
-        <!-- 향별 창호 면적 상세 설정 -->
         <details class="expert-box">
-          <summary>향별 창호 면적 직접 입력 (미입력 시 공간유형 평균 창면적비 자동 적용)</summary>
+          <summary>향별 창호 면적 직접 입력 (선택 · 미입력 시 평균값)</summary>
           <div class="expert-body">
             <label class="check-item" style="margin-bottom:10px;">
               <input type="checkbox" id="customWindowsEnabled" />
-              <span>각 방위별 창호 면적(㎡) 직접 입력 모드 사용</span>
+              <span>방위별 창호 면적(㎡) 직접 입력</span>
             </label>
             <div class="form-grid-4">
-              <div class="field">
-                <label for="winS">남향 (㎡)</label>
-                <input type="number" step="0.2" min="0" max="80" id="winS" class="input tabular" />
-              </div>
-              <div class="field">
-                <label for="winE">동향 (㎡)</label>
-                <input type="number" step="0.2" min="0" max="80" id="winE" class="input tabular" />
-              </div>
-              <div class="field">
-                <label for="winW">서향 (㎡)</label>
-                <input type="number" step="0.2" min="0" max="80" id="winW" class="input tabular" />
-              </div>
-              <div class="field">
-                <label for="winN">북향 (㎡)</label>
-                <input type="number" step="0.2" min="0" max="80" id="winN" class="input tabular" />
-              </div>
+              <div class="field"><label for="winS">남 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winS" class="input tabular" /></div>
+              <div class="field"><label for="winE">동 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winE" class="input tabular" /></div>
+              <div class="field"><label for="winW">서 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winW" class="input tabular" /></div>
+              <div class="field"><label for="winN">북 (㎡)</label><input type="number" step="0.2" min="0" max="80" id="winN" class="input tabular" /></div>
             </div>
             <p class="help-text" id="windowAutoSummary" style="margin-top:8px;"></p>
           </div>
         </details>
-      </section>
 
-      <!-- STEP 4: 냉난방 설비, 생활 패턴, 실내 온도, 가전기구 -->
-      <section class="card" aria-labelledby="sec4Title">
-        <div class="card-header">
-          <div>
-            <span class="step-badge">STEP 4 · 냉난방 설비 · 생활 패턴 · 가전</span>
-            <h2 class="card-title" id="sec4Title">설비 효율 · 거주/가동시간 · 가전기구</h2>
-            <p class="card-desc">설비 소비전력(W)과 효율을 모르시면 비워두세요. 전용면적(평수)에 맞는 표준 추정치가 자동 입력됩니다.</p>
-          </div>
+        <div class="step-footer">
+          <button type="button" class="btn" data-prev-step="2">← 이전</button>
+          <button type="button" class="btn btn-primary btn-lg" data-next-step="4">다음: 설비·생활 패턴 →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 4: 설비 · 생활 패턴 · 가전 ==================== -->
+    <section class="step-view" id="step-4" aria-labelledby="step4Heading" hidden>
+      <div class="step-card">
+        <div class="step-head">
+          <span class="step-kicker">STEP 4 / 4</span>
+          <h2 class="step-heading" id="step4Heading">냉난방 설비와 생활 패턴</h2>
+          <p class="step-lead">설비 스펙을 모르시면 기본값 그대로 두세요. 평수에 맞게 자동 추정됩니다.</p>
         </div>
 
         <div class="form-grid">
           <div class="field">
             <label for="heatingSystem">난방 설비</label>
             <select id="heatingSystem">
-              <option value="gas_condensing">도시가스 콘덴싱 보일러 (효율 92%)</option>
-              <option value="gas_standard">도시가스 일반 보일러 (효율 81%)</option>
+              <option value="gas_condensing">도시가스 콘덴싱 보일러</option>
+              <option value="gas_standard">도시가스 일반 보일러</option>
               <option value="district_heating">지역난방 / 중앙난방</option>
-              <option value="electric_storage">축열식 전기난방기 / 전기보일러</option>
-              <option value="electric_panel">전기판넬 / 전기필름 / 컨벡터</option>
-              <option value="ehp_heatpump">EHP (시스템 냉난방기 / 히트펌프)</option>
+              <option value="electric_storage">축열식 전기난방기</option>
+              <option value="electric_panel">전기판넬 / 전기필름</option>
+              <option value="ehp_heatpump">EHP (히트펌프 냉난방기)</option>
             </select>
             <span class="help-text" id="heatingSystemNote"></span>
           </div>
@@ -420,342 +438,264 @@
           <div class="field">
             <label for="coolingSystem">냉방 설비</label>
             <select id="coolingSystem">
-              <option value="inverter_ac">인버터 벽걸이/스탠드 에어컨 (COP 3.8)</option>
-              <option value="fixed_ac">정속형 구형 에어컨 (COP 2.6)</option>
-              <option value="ehp_system">EHP 천장형 시스템 에어컨 (COP 4.1)</option>
-              <option value="pac_commercial">PAC (업소용 스탠드 냉난방기)</option>
-              <option value="none">에어컨 없음 (선풍기만 사용)</option>
+              <option value="inverter_ac">인버터 에어컨</option>
+              <option value="fixed_ac">정속형 구형 에어컨</option>
+              <option value="ehp_system">EHP 천장형 시스템</option>
+              <option value="pac_commercial">PAC 업소용 스탠드</option>
+              <option value="none">에어컨 없음 (선풍기)</option>
             </select>
             <span class="help-text" id="coolingSystemNote"></span>
           </div>
-        </div>
 
-        <details class="expert-box" style="margin-bottom:14px;">
-          <summary>냉난방 설비 소비전력(W) 및 효율(COP/열효율) 직접 지정 (미입력 시 평수별 자동 추정)</summary>
-          <div class="expert-body">
-            <div class="form-grid">
-              <div class="field">
-                <label for="heatingPowerW">난방 설비 용량/소비전력 (W) <span class="auto-tag" id="heatPowerEstTag">자동 추정</span></label>
-                <input type="number" id="heatingPowerW" class="input tabular" min="0" step="100" placeholder="비우면 면적 기준 추정" />
-              </div>
-              <div class="field">
-                <label for="heatingEfficiency">난방 효율 (보일러 0.8~0.95 / EHP COP 2.5~4.0)</label>
-                <input type="number" id="heatingEfficiency" class="input tabular" min="0.5" max="6" step="0.05" placeholder="비우면 설비 기본 효율" />
-              </div>
-              <div class="field">
-                <label for="coolingPowerW">냉방 설비 소비전력 (W) <span class="auto-tag" id="coolPowerEstTag">자동 추정</span></label>
-                <input type="number" id="coolingPowerW" class="input tabular" min="0" step="50" placeholder="비우면 면적 기준 추정" />
-              </div>
-              <div class="field">
-                <label for="coolingEfficiency">냉방 효율 (EER / CSPF)</label>
-                <input type="number" id="coolingEfficiency" class="input tabular" min="1.5" max="7" step="0.1" placeholder="비우면 설비 기본 효율" />
-              </div>
-            </div>
-          </div>
-        </details>
-
-        <!-- 생활 패턴 프리셋 & 슬라이더 -->
-        <div class="form-grid" style="margin-bottom:12px;">
           <div class="field">
-            <label for="lifestylePreset">생활 패턴 빠른 선택</label>
+            <label for="lifestylePreset">생활 패턴</label>
             <select id="lifestylePreset">
-              <option value="commuter">직장인·학생 출퇴근형 (재실 12h)</option>
-              <option value="wfh">재택근무·프리랜서형 (재실 20h)</option>
-              <option value="fulltime">24시간 상주·반려동물형 (재실 23h)</option>
-              <option value="shop">상가·사무실 영업형 (재실 11h)</option>
+              <option value="commuter">출퇴근형 (재실 12h)</option>
+              <option value="wfh">재택근무형 (재실 20h)</option>
+              <option value="fulltime">24시간 상주·반려동물 (23h)</option>
+              <option value="shop">상가·사무실 영업 (11h)</option>
             </select>
           </div>
+
           <div class="field">
-            <label for="occupants">거주/상주 인원 & 월 수도(톤)</label>
+            <label for="occupants">거주 인원 · 월 수도량</label>
             <div class="input-row">
-              <div class="input-unit-wrap" style="flex:1;">
-                <input type="number" id="occupants" class="input tabular" min="1" max="10" step="1" />
-                <span class="input-unit">명</span>
-              </div>
-              <div class="input-unit-wrap" style="flex:1;">
-                <input type="number" id="waterTonsPerMonth" class="input tabular" min="0" max="100" step="0.5" />
-                <span class="input-unit">톤</span>
-              </div>
+              <div class="input-unit-wrap" style="flex:1;"><input type="number" id="occupants" class="input tabular" min="1" max="10" /><span class="input-unit">명</span></div>
+              <div class="input-unit-wrap" style="flex:1;"><input type="number" id="waterTonsPerMonth" class="input tabular" min="0" max="100" step="0.5" /><span class="input-unit">톤</span></div>
             </div>
           </div>
         </div>
 
-        <div class="form-grid">
+        <div class="form-grid" style="margin-top:14px;">
           <div class="range-wrap">
-            <div class="range-header">
-              <span>실질 하루 재실 시간</span>
-              <span class="range-value tabular" id="occupancyHoursVal">12시간/일</span>
-            </div>
+            <div class="range-header"><span>하루 재실 시간</span><span class="range-value tabular" id="occupancyHoursVal">12시간</span></div>
             <input type="range" id="occupancyHoursPerDay" min="2" max="24" step="1" />
           </div>
           <div class="range-wrap">
-            <div class="range-header">
-              <span>겨울 난방 가동시간 / 여름 냉방 가동시간</span>
-              <span class="range-value tabular" id="hvacHoursVal">난방 8h · 냉방 6h</span>
-            </div>
+            <div class="range-header"><span>난방 / 냉방 가동시간</span><span class="range-value tabular" id="hvacHoursVal">난방 8h · 냉방 6h</span></div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
               <input type="range" id="heatingHoursPerDay" min="0" max="24" step="1" aria-label="겨울 난방 가동시간" />
               <input type="range" id="coolingHoursPerDay" min="0" max="24" step="1" aria-label="여름 냉방 가동시간" />
             </div>
           </div>
-
           <div class="range-wrap">
-            <div class="range-header">
-              <span>겨울 실내 난방 설정온도</span>
-              <span class="range-value tabular" id="heatingTempVal">21°C</span>
-            </div>
+            <div class="range-header"><span>겨울 난방 설정온도</span><span class="range-value tabular" id="heatingTempVal">21°C</span></div>
             <input type="range" id="heatingTempC" min="16" max="26" step="0.5" />
           </div>
           <div class="range-wrap">
-            <div class="range-header">
-              <span>여름 실내 냉방 설정온도</span>
-              <span class="range-value tabular" id="coolingTempVal">25°C</span>
-            </div>
+            <div class="range-header"><span>여름 냉방 설정온도</span><span class="range-value tabular" id="coolingTempVal">25°C</span></div>
             <input type="range" id="coolingTempC" min="20" max="30" step="0.5" />
           </div>
         </div>
 
-        <!-- 가전기구 체크리스트 -->
+        <details class="expert-box">
+          <summary>설비 소비전력(W) · 효율 직접 지정 (선택 · 미입력 시 평수별 추정)</summary>
+          <div class="expert-body">
+            <div class="form-grid">
+              <div class="field"><label for="heatingPowerW">난방 용량/전력(W) <span class="auto-tag" id="heatPowerEstTag">추정</span></label><input type="number" id="heatingPowerW" class="input tabular" min="0" step="100" placeholder="자동 추정" /></div>
+              <div class="field"><label for="heatingEfficiency">난방 효율 (0.8~4.0)</label><input type="number" id="heatingEfficiency" class="input tabular" min="0.5" max="6" step="0.05" placeholder="기본 효율" /></div>
+              <div class="field"><label for="coolingPowerW">냉방 전력(W) <span class="auto-tag" id="coolPowerEstTag">추정</span></label><input type="number" id="coolingPowerW" class="input tabular" min="0" step="50" placeholder="자동 추정" /></div>
+              <div class="field"><label for="coolingEfficiency">냉방 효율 (EER/COP)</label><input type="number" id="coolingEfficiency" class="input tabular" min="1.5" max="7" step="0.1" placeholder="기본 효율" /></div>
+            </div>
+          </div>
+        </details>
+
         <details class="expert-box" open>
-          <summary>사용 가전기구 및 일평균 사용시간 (<span id="applianceSummaryKwh" class="tabular">월 0kWh</span>)</summary>
+          <summary>사용 가전기구 (<span id="applianceSummaryKwh" class="tabular">월 0kWh</span>)</summary>
           <div class="expert-body">
             <div class="appliance-list" id="applianceList"></div>
             <div class="input-row" style="margin-top:10px;">
-              <input type="text" id="newAppName" class="input" placeholder="가전 추가 (예: 서버/NAS, 커피머신)" />
-              <input type="number" id="newAppWatts" class="input tabular" style="max-width:96px;" placeholder="W" min="1" />
-              <input type="number" id="newAppHours" class="input tabular" style="max-width:86px;" placeholder="시간/일" min="0.1" max="24" step="0.5" />
+              <input type="text" id="newAppName" class="input" placeholder="가전 추가 (예: 건조기, NAS)" />
+              <input type="number" id="newAppWatts" class="input tabular" style="max-width:88px;" placeholder="W" min="1" />
+              <input type="number" id="newAppHours" class="input tabular" style="max-width:80px;" placeholder="시간" min="0.1" max="24" step="0.5" />
               <button type="button" class="btn btn-sm btn-soft" id="btnAddAppliance">추가</button>
             </div>
           </div>
         </details>
-      </section>
 
-      <!-- 분석 실행 확인 바 -->
-      <section class="card analyze-cta-card" aria-label="분석 실행 확인">
-        <div>
-          <h3 class="card-title">모든 조건을 확인하셨나요?</h3>
-          <p class="card-desc">비워둔 항목은 한국 평균값이 자동 적용되며, 추정 오차 범위(±%)와 개선 지침까지 함께 계산됩니다.</p>
+        <div class="step-footer">
+          <button type="button" class="btn" data-prev-step="3">← 이전</button>
+          <button type="button" class="btn btn-primary btn-lg" id="btnRunAnalysis">실질 월세 보고서 보기 →</button>
         </div>
-        <button type="button" class="btn btn-primary btn-lg" id="btnRunAnalysis">입력 내용 확인 · 실질 월세 분석하기</button>
-      </section>
-    </div>
+      </div>
+    </section>
 
-    <!-- 우측: 결과 대시보드 (확인 클릭 후 표시) -->
-    <aside class="result-column" aria-label="실질 월세 분석 결과">
-      <!-- 분석 전 대기 안내 카드 -->
-      <section class="card result-placeholder-card" id="resultPlaceholderCard">
-        <div class="placeholder-icon" aria-hidden="true">實</div>
-        <h2 class="card-title">조건을 확인한 뒤 분석을 실행해 주세요</h2>
-        <p class="card-desc" style="max-width:360px; margin:6px auto 16px;">
-          STEP 1~4의 월세·층 위치(필로티)·창호·설비·가전 내용을 체크하고 아래 <strong>확인 버튼</strong>을 누르면 상세 분석 결과가 나타납니다.
-        </p>
-        <ul class="placeholder-points">
-          <li>1~12월 실질 월세 · 겨울/여름 피크월 · 2026 전기 누진단계</li>
-          <li>ISO 52016 부위별 열손실 분석 · 추정치 오차(±%) 신뢰도</li>
-          <li>맞춤형 절감 액션(월 예상 절감액) · 최대 3개 매물 비교</li>
-        </ul>
-        <button type="button" class="btn btn-primary btn-lg" id="btnRunAnalysisFromRight" style="width:100%; margin-top:16px;">
-          분석 결과 확인하기
-        </button>
-      </section>
-
-      <!-- 실제 분석 결과 래퍼 (초기 숨김) -->
-      <div id="resultDashboardContent" class="result-dashboard-content" hidden>
-        <!-- 입력 변경 시 재분석 안내 배너 -->
-        <div id="staleResultBanner" class="stale-banner" hidden>
-          <span>입력 조건이 변경되었습니다. 최신 조건으로 다시 계산할까요?</span>
-          <button type="button" class="btn btn-sm btn-primary" id="btnReanalyzeStale">다시 분석하기</button>
+    <!-- ==================== STEP 5: 실질 월세 분석 보고서 ==================== -->
+    <section class="step-view report-view" id="step-5" aria-labelledby="reportHeading" hidden>
+      <div class="report-toolbar">
+        <div class="report-toolbar-left">
+          <button type="button" class="btn btn-sm" data-prev-step="4">← 조건 수정</button>
+          <button type="button" class="btn btn-sm btn-soft" id="btnNewProperty">+ 다른 집 분석</button>
         </div>
+        <div class="report-toolbar-right">
+          <button type="button" class="btn btn-sm" id="btnOpenExport">OpenStudio / IDF</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btnSaveCompare">비교함에 저장</button>
+        </div>
+      </div>
 
-      <!-- 히어로 요약 카드 -->
       <section class="hero-card" id="heroSummaryCard">
         <div class="hero-top">
           <div>
-            <div class="hero-eyebrow" id="heroPropertyName">연평균 실질 월 부담액 (월세 + 관리비 + 공과금)</div>
-            <div class="hero-main-amount tabular" id="heroRealRent">0원</div>
+            <div class="hero-eyebrow" id="heroPropertyName">연평균 실질 월세 보고서</div>
+            <h2 class="hero-main-amount tabular" id="heroRealRent">0원</h2>
             <div class="hero-subline">
               <span id="heroNominalRent" class="tabular">명목 월세 0원</span>
               <span class="delta-pill tabular" id="heroDeltaPill">+0원 (+0%)</span>
             </div>
           </div>
-          <div class="confidence-pill" title="입력 출처별 RSS 오차 전파 기반 신뢰도">
+          <div class="confidence-pill">
             <strong class="tabular" id="heroConfidence">신뢰도 --점</strong>
-            <span class="tabular" id="heroUncertainty">공과금 오차 ±--%</span>
+            <span class="tabular" id="heroUncertainty">오차 ±--%</span>
           </div>
         </div>
 
         <div class="hero-kpi-grid">
           <div class="hero-kpi">
-            <span class="hero-kpi-label">겨울 피크월 (<span id="winterPeakMonth">1월</span>)</span>
+            <span class="hero-kpi-label">겨울 피크 (<span id="winterPeakMonth">1월</span>)</span>
             <span class="hero-kpi-val tabular" id="winterPeakVal">0원</span>
             <span class="hero-kpi-sub tabular" id="winterPeakUtil">공과금 0원</span>
           </div>
           <div class="hero-kpi">
-            <span class="hero-kpi-label">여름 피크월 (<span id="summerPeakMonth">8월</span>)</span>
+            <span class="hero-kpi-label">여름 피크 (<span id="summerPeakMonth">8월</span>)</span>
             <span class="hero-kpi-val tabular" id="summerPeakVal">0원</span>
             <span class="hero-kpi-sub tabular" id="summerPeakUtil">공과금 0원</span>
           </div>
           <div class="hero-kpi">
-            <span class="hero-kpi-label">연간 총 주거비 (12개월)</span>
+            <span class="hero-kpi-label">연간 총 주거비</span>
             <span class="hero-kpi-val tabular" id="annualTotalVal">0원</span>
             <span class="hero-kpi-sub tabular" id="annualUtilVal">연 공과금 0원</span>
           </div>
         </div>
 
         <div class="hero-range-bar">
-          <span id="heroRangeText" class="tabular">오차 반영 예상 범위: 월 0원 ~ 0원</span>
-          <span id="heroGradeBadge">효율등급 계산중</span>
+          <span id="heroRangeText" class="tabular">예상 범위: 월 0원 ~ 0원</span>
+          <span id="heroGradeBadge">효율등급</span>
         </div>
       </section>
 
-      <!-- 대시보드 탭 내비게이션 -->
-      <nav class="tabs-nav" role="tablist" aria-label="결과 상세 탭">
-        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="monthly">월별 비용</button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="energy">열손실·오차</button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="advice">절감·AI진단</button>
-        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="compare">매물 비교 (<span id="compareCount">0</span>)</button>
-      </nav>
+      <div class="report-grid">
+        <section class="card">
+          <h3 class="section-title">1~12월 실질 월세 추이</h3>
+          <p class="section-sub">막대를 눌러 월별 누진단계와 세부 공과금을 확인하세요.</p>
+          <div id="monthlyChartContainer" style="margin-top:12px;"></div>
+          <div id="monthDetailStrip" class="month-detail-strip tabular"></div>
+        </section>
 
-      <!-- TAB 1: 월별 비용 & 구성 비율 -->
-      <section class="card tab-panel active" id="tab-monthly" role="tabpanel">
-        <h3 class="card-title">1~12월 실질 월세 & 공과금 시뮬레이션</h3>
-        <p class="card-desc">막대를 클릭하거나 마우스를 올리면 해당 월의 전기 누진단계와 세부 요금을 확인할 수 있습니다.</p>
-        <div id="monthlyChartContainer" style="margin-top:12px;"></div>
-        <div id="monthDetailStrip" class="month-detail-strip tabular"></div>
+        <section class="card">
+          <h3 class="section-title">월평균 비용 구성</h3>
+          <p class="section-sub">명목 월세 외에 고정 관리비·공과금이 차지하는 비중입니다.</p>
+          <div id="donutChartContainer" style="margin-top:14px;"></div>
+        </section>
+      </div>
 
-        <hr style="border:none; border-top:1px solid var(--border); margin:18px 0;" />
+      <div class="report-grid">
+        <section class="card">
+          <h3 class="section-title">열손실 원인 및 단열 성능</h3>
+          <p class="section-sub" id="envelopeSourceText">부위별 열손실 비중</p>
+          <div id="heatLossContainer" class="heatloss-list" style="margin-top:12px;"></div>
 
-        <h3 class="card-title">월평균 실질 비용 구성</h3>
-        <div id="donutChartContainer" style="margin-top:12px;"></div>
-      </section>
+          <table class="data-table" aria-label="부위별 열관류율">
+            <thead>
+              <tr>
+                <th>부위</th>
+                <th class="num">적용 U값</th>
+                <th class="num">현행 기준</th>
+                <th class="num">판정</th>
+              </tr>
+            </thead>
+            <tbody id="uValueTableBody" class="tabular"></tbody>
+          </table>
 
-      <!-- TAB 2: 열손실 원인 · 단열성능(U-value) · 추정 오차 분석 -->
-      <section class="card tab-panel" id="tab-energy" role="tabpanel">
-        <h3 class="card-title">어디서 에너지가 가장 많이 새고 있을까?</h3>
-        <p class="card-desc" id="envelopeSourceText">ISO 52016-1 월별 열수지 기반 부위별 열전달 손실 비중</p>
-        <div id="heatLossContainer" class="heatloss-list" style="margin-top:12px;"></div>
+          <details class="expert-box" style="margin-top:14px;">
+            <summary>추정치 오차(±%) 상세 분해 보기</summary>
+            <div class="expert-body">
+              <div id="uncertaintyList" style="display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+          </details>
+        </section>
 
-        <table class="data-table" aria-label="부위별 열관류율 비교표">
-          <thead>
-            <tr>
-              <th>건물 부위</th>
-              <th class="num">적용 열관류율 (W/㎡·K)</th>
-              <th class="num">현행(2018+) 법규 기준</th>
-              <th class="num">판정</th>
-            </tr>
-          </thead>
-          <tbody id="uValueTableBody" class="tabular"></tbody>
-        </table>
+        <section class="card">
+          <div class="card-header" style="margin-bottom:10px;">
+            <div>
+              <h3 class="section-title">절감 가이드 &amp; AI 진단</h3>
+              <p class="section-sub">우선순위별 월 예상 절감액과 계약 전 체크사항</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="btnGenerateAiReport">Gemini 진단</button>
+          </div>
+          <div id="aiReportBox" class="ai-report-box" hidden></div>
+          <div id="recommendationsContainer" class="rec-list" style="margin-top:10px;"></div>
 
-        <hr style="border:none; border-top:1px solid var(--border); margin:18px 0;" />
+          <details class="expert-box" style="margin-top:12px;">
+            <summary>계약 전 현장 필수 체크리스트 (5항목)</summary>
+            <div class="expert-body">
+              <ul id="preContractChecklist" class="checklist-ul"></ul>
+            </div>
+          </details>
+        </section>
+      </div>
 
-        <h3 class="card-title">추정치 오차(±%) 및 신뢰도 분해</h3>
-        <p class="card-desc">평균 추정치가 들어간 항목일수록 오차가 커집니다. 아래 항목을 실제 값으로 입력하면 정확도가 올라갑니다.</p>
-        <div id="uncertaintyList" style="margin-top:10px; display:flex; flex-direction:column; gap:8px;"></div>
-      </section>
-
-      <!-- TAB 3: 절감 개선 가이드 & Gemini AI 리포트 -->
-      <section class="card tab-panel" id="tab-advice" role="tabpanel">
+      <section class="card" id="reportCompareSection">
         <div class="card-header" style="margin-bottom:10px;">
           <div>
-            <h3 class="card-title">우선순위별 에너지 절감·실질 월세 절약 지침</h3>
-            <p class="card-desc">현재 매물의 열손실과 요금제 구조를 재시뮬레이션해 산출한 예상 절감액입니다.</p>
+            <h3 class="section-title">이전 분석 기록 · 여러 집 한눈에 비교 (<span id="compareCount" class="tabular">0</span>개)</h3>
+            <p class="section-sub">분석한 집은 자동 저장됩니다. 체크박스로 원하는 매물을 골라 실질 월세를 나란히 비교하세요.</p>
           </div>
-          <button type="button" class="btn btn-sm btn-primary" id="btnGenerateAiReport">Gemini 심층 진단</button>
-        </div>
-
-        <div id="aiReportBox" class="ai-report-box" hidden></div>
-        <div id="recommendationsContainer" class="rec-list" style="margin-top:12px;"></div>
-
-        <hr style="border:none; border-top:1px solid var(--border); margin:18px 0;" />
-
-        <h3 class="card-title">계약 전 임대인·현장 필수 체크리스트</h3>
-        <ul id="preContractChecklist" class="checklist-ul"></ul>
-      </section>
-
-      <!-- TAB 4: 매물 비교함 -->
-      <section class="card tab-panel" id="tab-compare" role="tabpanel">
-        <div class="card-header" style="margin-bottom:8px;">
-          <div>
-            <h3 class="card-title">후보 매물 실질 월세 비교 (최대 3개)</h3>
-            <p class="card-desc">명목 월세가 싼 구축 필로티 vs 월세가 조금 비싼 신축 중간층, 1년 총비용은 어디가 더 쌀까요?</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-soft" id="btnAddCurrentToCompare">+ 현재 집 저장</button>
+            <button type="button" class="btn btn-sm" id="btnClearHistory">기록 전체 삭제</button>
           </div>
-          <button type="button" class="btn btn-sm btn-soft" id="btnAddCurrentToCompare">+ 현재 매물 추가</button>
         </div>
         <div id="compareContainer"></div>
       </section>
-      </div>
-    </aside>
+    </section>
   </main>
 
-  <!-- 모바일 하단 고정 실질 월세 바 -->
-  <div class="mobile-sticky-bar" aria-live="polite">
-    <div>
-      <div style="font-size:0.72rem; color:#94a3b8;" id="mobileStickyLabel">STEP 1~4 입력 후 확인</div>
-      <div style="font-size:1.02rem; font-weight:800;" class="tabular" id="mobileRealRent">분석 대기 중</div>
-    </div>
-    <button type="button" class="btn btn-sm btn-primary" id="btnScrollToResult">분석 결과 확인</button>
-  </div>
-
-  <!-- API 설정 모달 -->
   <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-dialog">
       <div class="modal-head">
-        <h2 id="settingsTitle">API 설정 (Gemini AI · 국토부 건축물대장)</h2>
+        <h2 id="settingsTitle">API 설정</h2>
         <button type="button" class="btn btn-sm" data-close-modal="settingsModal">닫기</button>
       </div>
-      <p class="card-desc" style="margin-bottom:14px;">
-        API 키 없이도 모든 물리·요금 계산이 완벽히 동작합니다. 키를 입력하면 브라우저 로컬 저장소에만 안전하게 보관되며, 도면 멀티모달 판독·AI 심층 진단·건축물대장 실시간 조회가 활성화됩니다.
-      </p>
+      <p class="step-lead" style="margin-bottom:14px;">Vercel 서버에 키가 설정되어 있으면 비워두셔도 자동 동작합니다.</p>
       <div class="form-grid">
         <div class="field full">
-          <label for="settingGeminiKey">Google Gemini API Key (BYOK · 정적 GitHub Pages 지원)</label>
+          <label for="settingGeminiKey">Google Gemini API Key (선택)</label>
           <input type="password" id="settingGeminiKey" class="input" placeholder="AIza..." autocomplete="off" />
-          <span class="help-text">발급처: Google AI Studio (aistudio.google.com/apikey) · Vercel/로컬 서버에 <code>GEMINI_API_KEY</code>가 있으면 비워두셔도 됩니다.</span>
         </div>
         <div class="field full">
           <label for="settingLedgerKey">공공데이터포털 건축물대장 인증키 (선택)</label>
-          <input type="password" id="settingLedgerKey" class="input" placeholder="Encoding 또는 Decoding 인증키" autocomplete="off" />
-          <span class="help-text">발급처: 공공데이터포털(data.go.kr) 「국토교통부_건축물대장정보 서비스」</span>
+          <input type="password" id="settingLedgerKey" class="input" placeholder="인증키 입력" autocomplete="off" />
         </div>
       </div>
-      <div id="serverHealthInfo" class="status-banner" style="margin-top:12px;">서버 연결 상태 확인 중...</div>
+      <div id="serverHealthInfo" class="status-banner" style="margin-top:12px;">서버 상태 확인 중...</div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
-        <button type="button" class="btn" id="btnClearApiKeys">저장된 키 삭제</button>
-        <button type="button" class="btn btn-primary" id="btnSaveApiKeys">저장하기</button>
+        <button type="button" class="btn" id="btnClearApiKeys">키 삭제</button>
+        <button type="button" class="btn btn-primary" id="btnSaveApiKeys">저장</button>
       </div>
     </div>
   </div>
 
-  <!-- 층 경계조건 단면도 설명 팝업 모달 -->
   <div class="modal-backdrop" id="sectionModal" role="dialog" aria-modal="true" aria-labelledby="sectionModalTitle">
     <div class="modal-dialog modal-dialog-sm">
       <div class="modal-head">
-        <h2 id="sectionModalTitle">층 경계조건 · 외기 노출 단면도 안내</h2>
+        <h2 id="sectionModalTitle">층 경계조건 단면도</h2>
         <button type="button" class="btn btn-sm" data-close-modal="sectionModal">닫기</button>
       </div>
       <div class="section-svg-box section-popup-box" id="buildingSectionContainer"></div>
       <div class="status-banner" id="sectionPopupDesc" style="margin-top:12px;"></div>
-      <p class="help-text" style="margin-top:10px;">
-        ISO 13789 기준 온도저감계수(b<sub>tr</sub>)를 반영해 외기 직접 노출(필로티·지붕 1.0), 지중·지하주차장(0.55~0.60), 인접 난방세대(0.0)의 열손실 차이를 정밀 계산합니다.
-      </p>
     </div>
   </div>
 
-  <!-- OpenStudio / EnergyPlus 내보내기 모달 -->
   <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
     <div class="modal-dialog">
       <div class="modal-head">
-        <h2 id="exportTitle">OpenStudio / EnergyPlus 건물 모델 내보내기</h2>
+        <h2 id="exportTitle">OpenStudio / EnergyPlus 모델 내보내기</h2>
         <button type="button" class="btn btn-sm" data-close-modal="exportModal">닫기</button>
       </div>
-      <p class="card-desc" style="margin-bottom:12px;">
-        현재 웹 앱은 ISO 52016-1 월별 열수지 엔진(Open Energy Studio / ECO2 계열)으로 즉시 계산합니다. 전문 8,760시간 동적 해석이 필요할 때 OpenStudio/EnergyPlus로 바로 가져갈 수 있는 모델 스냅샷을 내려받으세요.
-      </p>
-      <textarea id="exportPreview" readonly style="min-height:220px; font-family:ui-monospace, Consolas, monospace; font-size:0.76rem;"></textarea>
-      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-sm" id="btnDownloadJson">OpenStudio JSON 다운로드</button>
-        <button type="button" class="btn btn-sm btn-primary" id="btnDownloadIdf">EnergyPlus .IDF 다운로드</button>
+      <textarea id="exportPreview" readonly style="min-height:200px; font-family:ui-monospace, Consolas, monospace; font-size:0.76rem;"></textarea>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+        <button type="button" class="btn btn-sm" id="btnDownloadJson">JSON 다운로드</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btnDownloadIdf">.IDF 다운로드</button>
       </div>
     </div>
   </div>

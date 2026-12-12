@@ -1,6 +1,5 @@
 /**
- * 실월세 Lab — 메인 애플리케이션 컨트롤러
- * - 상태 관리, 확인 버튼 기반 시뮬레이션, 매물 스크린샷 Vision AI, 주소->건물정보 조회, 모달, 매물 비교
+ * 실월세 Lab — 5단계 순차 위저드 & 분석 보고서 · 다중 매물 비교 컨트롤러
  */
 
 import { lookupCodeUValues } from '../data/building-codes.js';
@@ -25,7 +24,6 @@ import {
   queryBuildingLedger,
 } from '../services/building-ledger.js';
 import {
-  analyzeBlueprintWithGemini,
   analyzeListingScreenshotWithGemini,
   analyzeListingWithGemini,
   compressImageFileToBase64,
@@ -47,41 +45,42 @@ import {
 const STORAGE_KEYS = {
   geminiKey: 'realrent_gemini_api_key',
   ledgerKey: 'realrent_ledger_api_key',
-  compareList: 'realrent_compare_items',
+  historyList: 'realrent_history_items_v2',
 };
+
+const MAX_HISTORY_ITEMS = 10;
 
 const state = {
   ...JSON.parse(JSON.stringify(SAMPLE_LISTINGS[0].data)),
   appliances: DEFAULT_APPLIANCES.map((a) => ({ ...a })),
-  blueprintUValues: { wall: 0.24, roof: 0.18, floor: 0.22, window: 1.4, shgc: 0.45 },
   ledgerVerified: false,
   pilotiRatioUserTouched: true,
   activeSampleId: SAMPLE_LISTINGS[0].id,
   selectedMonthIndex: 0,
 };
 
+let currentStep = 1;
+let activeInputMethod = 'screenshot';
 let latestResult = null;
-let hasAnalyzed = false;
-let isResultStale = false;
-let savedComparisons = loadSavedComparisons();
+let savedHistory = loadHistory();
 
 const $ = (id) => document.getElementById(id);
 
-function loadSavedComparisons() {
+function loadHistory() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.compareList);
+    const raw = localStorage.getItem(STORAGE_KEYS.historyList);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.slice(0, 3) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_HISTORY_ITEMS) : [];
   } catch {
     return [];
   }
 }
 
-function saveComparisonsToStorage() {
+function persistHistory() {
   try {
-    localStorage.setItem(STORAGE_KEYS.compareList, JSON.stringify(savedComparisons));
+    localStorage.setItem(STORAGE_KEYS.historyList, JSON.stringify(savedHistory));
   } catch {
-    // ignore storage errors
+    // ignore storage quota errors
   }
 }
 
@@ -105,9 +104,50 @@ function setBanner(elId, message, type = '') {
   el.textContent = message;
 }
 
+function goToStep(stepNum, { scrollTop = true } = {}) {
+  const target = Math.max(1, Math.min(5, Number(stepNum) || 1));
+  if (target === 5) {
+    runAnalysisAndRenderReport({ autoSave: true });
+  }
+
+  currentStep = target;
+  for (let i = 1; i <= 5; i++) {
+    const sec = $(`step-${i}`);
+    if (sec) sec.hidden = i !== target;
+  }
+
+  const shell = document.querySelector('.wizard-shell');
+  if (shell) shell.classList.toggle('report-mode', target === 5);
+
+  document.querySelectorAll('.stepper-item').forEach((btn) => {
+    const s = Number(btn.dataset.step);
+    btn.classList.toggle('active', s === target);
+    btn.classList.toggle('completed', s < target);
+    btn.setAttribute('aria-current', s === target ? 'step' : 'false');
+  });
+
+  if (scrollTop) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function selectInputMethod(method) {
+  activeInputMethod = method;
+  document.querySelectorAll('.method-card').forEach((card) => {
+    const active = card.dataset.method === method;
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-pressed', String(active));
+  });
+  ['manual', 'screenshot', 'link', 'ledger'].forEach((m) => {
+    const panel = $(`panel-${m}`);
+    if (panel) panel.hidden = m !== method;
+  });
+}
+
 function syncFormFromState() {
   $('propertyName').value = state.propertyName || '';
   $('address').value = state.address || '';
+  $('step1AddressInput').value = state.address || '';
   $('climateZone').value = state.climateZone || 'central2';
   $('monthlyRent').value = state.monthlyRent ?? 0;
   $('deposit').value = state.deposit ?? 0;
@@ -134,12 +174,6 @@ function syncFormFromState() {
   $('winE').value = state.windowAreas?.E ?? 0;
   $('winW').value = state.windowAreas?.W ?? 0;
   $('winN').value = state.windowAreas?.N ?? 0;
-
-  $('blueprintOverrideEnabled').checked = Boolean(state.blueprintOverrideEnabled);
-  $('bpWallU').value = state.blueprintUValues?.wall ?? '';
-  $('bpRoofU').value = state.blueprintUValues?.roof ?? '';
-  $('bpFloorU').value = state.blueprintUValues?.floor ?? '';
-  $('bpWindowU').value = state.blueprintUValues?.window ?? '';
 
   $('heatingSystem').value = state.heatingSystem || 'gas_condensing';
   $('coolingSystem').value = state.coolingSystem || 'inverter_ac';
@@ -184,11 +218,11 @@ function renderApplianceList() {
           <input type="checkbox" data-app-toggle="${idx}" ${app.enabled ? 'checked' : ''} />
           <span>${app.name}</span>
         </label>
-        <span class="auto-tag tabular">${Math.round((app.watts * app.hoursPerDay * 30) / 1000)}kWh/월</span>
+        <span class="auto-tag tabular">${Math.round((app.watts * app.hoursPerDay * 30) / 1000)}kWh</span>
       </div>
       <div class="appliance-inputs">
-        <input type="number" class="input tabular" data-app-watts="${idx}" value="${app.watts}" min="0" max="15000" aria-label="${app.name} 소비전력(W)" title="소비전력(W)" />
-        <input type="number" class="input tabular" data-app-hours="${idx}" value="${app.hoursPerDay}" min="0" max="24" step="0.1" aria-label="${app.name} 일 사용시간" title="하루 사용시간(h)" />
+        <input type="number" class="input tabular" data-app-watts="${idx}" value="${app.watts}" min="0" max="15000" aria-label="${app.name} 소비전력(W)" />
+        <input type="number" class="input tabular" data-app-hours="${idx}" value="${app.hoursPerDay}" min="0" max="24" step="0.1" aria-label="${app.name} 하루 사용시간" />
       </div>
     </div>
   `
@@ -206,8 +240,7 @@ function updateFormHelperUI() {
     Math.min(4, state.floorPosition === 'rooftop' ? Math.max(state.exposedWallCount || 4, 3) : (state.exposedWallCount || 2))
   );
 
-  const pyeong = (areaM2 / 3.3058).toFixed(1);
-  $('pyeongBadge').textContent = `약 ${pyeong}평`;
+  $('pyeongBadge').textContent = `약 ${(areaM2 / 3.3058).toFixed(1)}평`;
   const codeU = lookupCodeUValues(permitYear, state.climateZone, space.isCommercial);
   $('codeEraBadge').textContent = codeU.eraLabel.split('(')[0].trim();
 
@@ -216,7 +249,7 @@ function updateFormHelperUI() {
   const pilotiArea = Number(((areaM2 * pilotiPct) / 100).toFixed(1));
   $('floorPositionDesc').textContent = floorMeta.description;
   $('pilotiPanel').hidden = !floorMeta.pilotiSupported;
-  $('pilotiRatioText').textContent = `${pilotiPct}% (${pilotiArea}㎡ 외기 노출)`;
+  $('pilotiRatioText').textContent = `${pilotiPct}% (${pilotiArea}㎡ 노출)`;
   $('buildingSectionContainer').innerHTML = renderBuildingSectionSvg(state.floorPosition, pilotiPct);
   if ($('sectionPopupDesc')) {
     $('sectionPopupDesc').textContent = `${floorMeta.label} — ${floorMeta.description}`;
@@ -235,8 +268,8 @@ function updateFormHelperUI() {
     (Number(state.windowAreas?.S) || 0) +
     (Number(state.windowAreas?.W) || 0);
   $('windowAutoSummary').textContent = state.customWindowsEnabled
-    ? `직접 입력 총 창면적: ${customTotalWin.toFixed(1)}㎡ (외벽 대비 창면적비 ${Math.round((customTotalWin / autoWin.grossWallArea) * 100)}%)`
-    : `자동 추정 창면적: 총 ${autoWin.total}㎡ (남 ${autoWin.S} / 동 ${autoWin.E} / 서 ${autoWin.W} / 북 ${autoWin.N}㎡)`;
+    ? `직접 입력 창면적: 총 ${customTotalWin.toFixed(1)}㎡`
+    : `자동 추정 창면적: 총 ${autoWin.total}㎡ (남 ${autoWin.S} · 동 ${autoWin.E} · 서 ${autoWin.W} · 북 ${autoWin.N}㎡)`;
 
   const heatSys = HEATING_SYSTEMS[state.heatingSystem] || HEATING_SYSTEMS.gas_condensing;
   const coolSys = COOLING_SYSTEMS[state.coolingSystem] || COOLING_SYSTEMS.inverter_ac;
@@ -247,7 +280,7 @@ function updateFormHelperUI() {
   $('coolPowerEstTag').textContent =
     state.coolingPowerW > 0 ? '직접 입력' : `추정 ${Math.round(areaM2 * coolSys.capacityWPerM2).toLocaleString()}W`;
 
-  $('occupancyHoursVal').textContent = `${state.occupancyHoursPerDay}시간/일`;
+  $('occupancyHoursVal').textContent = `${state.occupancyHoursPerDay}시간`;
   $('hvacHoursVal').textContent = `난방 ${state.heatingHoursPerDay}h · 냉방 ${state.coolingHoursPerDay}h`;
   $('heatingTempVal').textContent = `${state.heatingTempC}°C`;
   $('coolingTempVal').textContent = `${state.coolingTempC}°C`;
@@ -257,24 +290,11 @@ function updateFormHelperUI() {
       .filter((a) => a.enabled)
       .reduce((acc, a) => acc + ((Number(a.watts) || 0) * (Number(a.hoursPerDay) || 0) * 30) / 1000, 0)
   );
-  $('applianceSummaryKwh').textContent = `월평균 약 ${estMonthlyAppKwh}kWh`;
-
-  if (hasAnalyzed && isResultStale) {
-    $('staleResultBanner').hidden = false;
-    $('btnRunAnalysis').textContent = '변경된 내용 확인 · 다시 분석하기';
-    $('mobileStickyLabel').textContent = '조건 변경됨 · 재분석 필요';
-    $('btnScrollToResult').textContent = '다시 분석하기';
-  }
+  $('applianceSummaryKwh').textContent = `월 약 ${estMonthlyAppKwh}kWh`;
+  $('headerCompareCount').textContent = String(savedHistory.length);
 }
 
-function onInputChanged() {
-  if (hasAnalyzed) {
-    isResultStale = true;
-  }
-  updateFormHelperUI();
-}
-
-function runAnalysisAndReveal({ scrollToResult = true } = {}) {
+function runAnalysisAndRenderReport({ autoSave = true } = {}) {
   updateFormHelperUI();
 
   const sim = runBuildingEnergySimulation(state);
@@ -283,26 +303,15 @@ function runAnalysisAndReveal({ scrollToResult = true } = {}) {
   const recs = generateRecommendations(state, sim, cost);
 
   latestResult = { sim, cost, uncertainty, recs };
-  hasAnalyzed = true;
-  isResultStale = false;
-
-  $('resultPlaceholderCard').hidden = true;
-  $('resultDashboardContent').hidden = false;
-  $('staleResultBanner').hidden = true;
-  $('btnRunAnalysis').textContent = '입력 내용 확인 · 다시 분석하기';
-  $('mobileStickyLabel').textContent = '연평균 실질 월 부담액';
-  $('btnScrollToResult').textContent = '분석 결과 보기 ↑';
-  $('applianceSummaryKwh').textContent = `월평균 약 ${Math.round(sim.annual.applianceKwh / 12)}kWh`;
 
   const s = cost.summary;
   $('heroPropertyName').textContent = `${state.propertyName || '현재 매물'} · 연평균 실질 월 부담액`;
   $('heroRealRent').textContent = formatWon(s.avgRealMonthlyWon);
-  $('mobileRealRent').textContent = formatWon(s.avgRealMonthlyWon);
   $('heroNominalRent').textContent = `명목 월세 ${formatWon(s.monthlyRent)}`;
   $('heroDeltaPill').textContent = `+${formatWon(s.extraOverRentWon)} (+${s.extraOverRentPct}%)`;
 
   $('heroConfidence').textContent = `신뢰도 ${uncertainty.confidenceScore}점`;
-  $('heroUncertainty').textContent = `공과금 오차 ±${uncertainty.utilityUncertaintyPct}%`;
+  $('heroUncertainty').textContent = `오차 ±${uncertainty.utilityUncertaintyPct}%`;
 
   $('winterPeakMonth').textContent = s.winterPeak.label;
   $('winterPeakVal').textContent = formatWon(s.winterPeak.realMonthlyTotalWon);
@@ -315,40 +324,33 @@ function runAnalysisAndReveal({ scrollToResult = true } = {}) {
   $('annualTotalVal').textContent = formatWon(s.annualTotalWon);
   $('annualUtilVal').textContent = `연 공과금 ${formatWon(s.annualUtilityWon)}`;
 
-  $('heroRangeText').textContent = `오차 반영 예상 범위: 월 ${formatWon(uncertainty.expectedMinMonthlyWon)} ~ ${formatWon(uncertainty.expectedMaxMonthlyWon)}`;
-  $('heroGradeBadge').textContent = `에너지 효율 ${sim.annual.energyPerformanceGrade.grade}`;
+  $('heroRangeText').textContent = `예상 범위: 월 ${formatWon(uncertainty.expectedMinMonthlyWon)} ~ ${formatWon(uncertainty.expectedMaxMonthlyWon)}`;
+  $('heroGradeBadge').textContent = `효율 ${sim.annual.energyPerformanceGrade.grade}`;
 
   $('monthlyChartContainer').innerHTML = renderMonthlyStackedChart(cost.monthlyBills);
   renderMonthDetailStrip(cost.monthlyBills[state.selectedMonthIndex] || cost.monthlyBills[0]);
   $('donutChartContainer').innerHTML = renderCostDonutChart(s);
 
-  $('envelopeSourceText').textContent = `${sim.envelope.source} · ${sim.envelope.climateZoneName} · 총 열손실계수 H = ${sim.envelope.hTotalWPerK} W/K`;
+  $('envelopeSourceText').textContent = `${sim.envelope.climateZoneName} · ${sim.envelope.eraLabel.split('(')[0].trim()} · 열손실계수 H = ${sim.envelope.hTotalWPerK} W/K`;
   $('heatLossContainer').innerHTML = renderHeatLossBars(sim.envelope.heatLossShares);
 
   const modernRef = lookupCodeUValues(2024, state.climateZone, SPACE_TYPES[state.spaceType]?.isCommercial);
   const uRows = [
-    { name: '거실 외벽', cur: sim.envelope.uWall, ref: modernRef.wall },
-    { name: '지붕 / 최상층 반자', cur: sim.envelope.uRoof, ref: modernRef.roof },
-    { name: '바닥 / 필로티 슬래브', cur: sim.envelope.uFloor, ref: modernRef.floor },
-    { name: '창호 (유리+프레임)', cur: sim.envelope.uWindow, ref: modernRef.window },
+    { name: '외벽', cur: sim.envelope.uWall, ref: modernRef.wall },
+    { name: '지붕', cur: sim.envelope.uRoof, ref: modernRef.roof },
+    { name: '바닥·필로티', cur: sim.envelope.uFloor, ref: modernRef.floor },
+    { name: '창호', cur: sim.envelope.uWindow, ref: modernRef.window },
   ];
   $('uValueTableBody').innerHTML = uRows
     .map((r) => {
       const ratio = r.cur / r.ref;
       const verdict =
         ratio <= 1.15
-          ? '<span class="auto-tag verified">최신 고단열</span>'
+          ? '<span class="auto-tag verified">우수</span>'
           : ratio <= 1.9
-            ? '<span class="auto-tag">보통(준구축)</span>'
-            : '<span class="auto-tag" style="background:#fff1f2;color:#be123c;">단열 취약</span>';
-      return `
-      <tr>
-        <td>${r.name}</td>
-        <td class="num"><strong>${r.cur}</strong></td>
-        <td class="num">${r.ref} 이하</td>
-        <td class="num">${verdict}</td>
-      </tr>
-    `;
+            ? '<span class="auto-tag">보통</span>'
+            : '<span class="auto-tag" style="background:#fff1f2;color:#be123c;">취약</span>';
+      return `<tr><td>${r.name}</td><td class="num"><strong>${r.cur}</strong></td><td class="num">${r.ref} 이하</td><td class="num">${verdict}</td></tr>`;
     })
     .join('');
 
@@ -356,14 +358,14 @@ function runAnalysisAndReveal({ scrollToResult = true } = {}) {
     .map((f) => {
       const badgeClass = f.status === 'verified' ? 'verified' : '';
       const badgeLabel =
-        f.status === 'verified' ? '확인됨' : f.status === 'partial' ? '부분 확인' : f.status === 'inherent' ? '자연 변동' : '평균 추정';
+        f.status === 'verified' ? '확인' : f.status === 'partial' ? '부분' : f.status === 'inherent' ? '자연변동' : '평균추정';
       return `
-      <div style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; background:var(--surface-subtle);">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
-          <strong style="font-size:0.82rem;">${f.label}</strong>
-          <span class="auto-tag ${badgeClass} tabular">${badgeLabel} (±${f.sigmaPct}%)</span>
+      <div style="border:1px solid var(--border); border-radius:8px; padding:9px 11px; background:var(--surface-subtle);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="font-size:0.8rem;">${f.label}</strong>
+          <span class="auto-tag ${badgeClass} tabular">${badgeLabel} ±${f.sigmaPct}%</span>
         </div>
-        <div class="help-text">${f.tip}</div>
+        <div class="help-text" style="margin-top:3px;">${f.tip}</div>
       </div>
     `;
     })
@@ -375,21 +377,22 @@ function runAnalysisAndReveal({ scrollToResult = true } = {}) {
     <article class="rec-card ${a.priority}">
       <div class="rec-top">
         <span class="rec-badge">${a.badge}</span>
-        ${a.monthlySavingWon > 0 ? `<span class="rec-saving tabular">예상 절감 월 ${formatWon(a.monthlySavingWon)}</span>` : ''}
+        ${a.monthlySavingWon > 0 ? `<span class="rec-saving tabular">월 ${formatWon(a.monthlySavingWon)} 절감</span>` : ''}
       </div>
       <h4 class="rec-title">${a.title}</h4>
       <p class="rec-reason">${a.reason}</p>
-      <p class="rec-check">현장 팁: ${a.checklist}</p>
+      <p class="rec-check">${a.checklist}</p>
     </article>
   `
     )
     .join('');
 
   $('preContractChecklist').innerHTML = recs.preContractChecklist.map((c) => `<li>${c}</li>`).join('');
-  renderCompareTab();
 
-  if (scrollToResult) {
-    $('heroSummaryCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (autoSave) {
+    saveCurrentToHistory({ forceNew: false });
+  } else {
+    renderCompareSection();
   }
 }
 
@@ -399,83 +402,139 @@ function renderMonthDetailStrip(b) {
     ? `<strong style="color:#dc2626;">[${b.electricTierLabel}]</strong>`
     : `<span style="color:#059669;">[${b.electricTierLabel}]</span>`;
   $('monthDetailStrip').innerHTML = `
-    <span><strong>${b.label}</strong> (평균외기 ${b.outdoorTempC}°C) · 실질 <strong>${formatWon(b.realMonthlyTotalWon)}</strong></span>
-    <span>전기 ${b.electricKwh}kWh(${formatWon(b.electricWon)}) ${alertHtml} · 가스/난방 ${formatWon(b.gasWon)} · 수도 ${formatWon(b.waterWon)}</span>
+    <span><strong>${b.label}</strong> (${b.outdoorTempC}°C) · 실질 <strong>${formatWon(b.realMonthlyTotalWon)}</strong></span>
+    <span>전기 ${b.electricKwh}kWh ${alertHtml} · 가스 ${formatWon(b.gasWon)} · 수도 ${formatWon(b.waterWon)}</span>
   `;
 }
 
-function renderCompareTab() {
-  $('compareCount').textContent = String(savedComparisons.length);
-  const container = $('compareContainer');
-
-  if (savedComparisons.length === 0) {
-    container.innerHTML = `
-      <div class="status-banner">
-        아직 비교함에 저장된 매물이 없습니다. 상단 <strong>[매물 비교함에 저장]</strong> 버튼을 눌러 현재 매물을 담고, 다른 샘플 매물이나 후보 집을 불러와 비교해 보세요!
-      </div>
-    `;
-    return;
-  }
-
-  const minAvg = Math.min(...savedComparisons.map((c) => c.avgRealMonthlyWon));
-
-  container.innerHTML = `
-    <div class="compare-grid">
-      ${savedComparisons
-        .map(
-          (c, idx) => `
-        <div class="compare-card ${c.avgRealMonthlyWon === minAvg && savedComparisons.length > 1 ? 'winner' : ''}">
-          ${c.avgRealMonthlyWon === minAvg && savedComparisons.length > 1 ? '<span class="winner-tag">실질 최저 부담</span>' : ''}
-          <div style="font-weight:800; font-size:0.88rem; margin-bottom:4px;">${c.name}</div>
-          <div class="help-text" style="margin-bottom:8px;">${c.meta}</div>
-          <div style="font-size:1.12rem; font-weight:900; color:var(--text);" class="tabular">월 ${formatWon(c.avgRealMonthlyWon)}</div>
-          <div class="help-text tabular">명목 월세 ${formatWon(c.monthlyRent)} (+${c.extraPct}%)</div>
-          <div class="help-text tabular" style="margin-top:4px;">겨울 피크: <strong>${formatWon(c.winterPeakWon)}</strong></div>
-          <div class="help-text tabular">여름 피크: ${formatWon(c.summerPeakWon)}</div>
-          <div class="help-text tabular">연간 총액: ${formatWon(c.annualTotalWon)}</div>
-          <button type="button" class="btn btn-sm" style="margin-top:8px; width:100%;" data-remove-compare="${idx}">비교함에서 삭제</button>
-        </div>
-      `
-        )
-        .join('')}
-    </div>
-  `;
-}
-
-function saveCurrentToCompare() {
-  if (!latestResult || isResultStale) {
-    runAnalysisAndReveal({ scrollToResult: false });
+function saveCurrentToHistory({ forceNew = false } = {}) {
+  if (!latestResult) {
+    runAnalysisAndRenderReport({ autoSave: false });
   }
   const s = latestResult.cost.summary;
   const floorLabel = FLOOR_POSITIONS[state.floorPosition]?.shortLabel || '';
+  const name = (state.propertyName || state.address || '이름 없는 매물').trim();
+  const signature = `${name}|${s.monthlyRent}|${latestResult.sim.envelope.areaM2}|${state.floorPosition}|${state.permitYear}`;
+
   const entry = {
-    name: state.propertyName || '이름 없는 매물',
+    id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    signature,
+    selected: true,
+    savedAt: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
+    name,
     meta: `${state.permitYear}년 · ${latestResult.sim.envelope.areaM2}㎡ · ${floorLabel}`,
+    grade: latestResult.sim.annual.energyPerformanceGrade.grade.split(' ')[0],
     monthlyRent: s.monthlyRent,
     avgRealMonthlyWon: s.avgRealMonthlyWon,
+    extraOverRentWon: s.extraOverRentWon,
     extraPct: s.extraOverRentPct,
     winterPeakWon: s.winterPeak.realMonthlyTotalWon,
     summerPeakWon: s.summerPeak.realMonthlyTotalWon,
     annualTotalWon: s.annualTotalWon,
+    snapshotState: JSON.parse(JSON.stringify(state)),
   };
-  if (savedComparisons.length >= 3) {
-    savedComparisons.shift();
+
+  const existingIdx = forceNew ? -1 : savedHistory.findIndex((item) => item.signature === signature);
+  if (existingIdx >= 0) {
+    entry.id = savedHistory[existingIdx].id;
+    entry.selected = savedHistory[existingIdx].selected;
+    savedHistory[existingIdx] = entry;
+  } else {
+    savedHistory.unshift(entry);
+    if (savedHistory.length > MAX_HISTORY_ITEMS) {
+      savedHistory = savedHistory.slice(0, MAX_HISTORY_ITEMS);
+    }
   }
-  savedComparisons.push(entry);
-  saveComparisonsToStorage();
-  renderCompareTab();
-  switchTab('compare');
+
+  persistHistory();
+  $('headerCompareCount').textContent = String(savedHistory.length);
+  renderCompareSection();
 }
 
-function switchTab(tabName) {
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    const active = btn.dataset.tab === tabName;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-selected', String(active));
-  });
-  document.querySelectorAll('.tab-panel').forEach((panel) => {
-    panel.classList.toggle('active', panel.id === `tab-${tabName}`);
-  });
+function renderCompareSection() {
+  $('compareCount').textContent = String(savedHistory.length);
+  $('headerCompareCount').textContent = String(savedHistory.length);
+  const container = $('compareContainer');
+
+  if (savedHistory.length === 0) {
+    container.innerHTML = `<div class="status-banner">저장된 분석 기록이 없습니다. 다른 집을 분석하면 자동으로 여기에 쌓여 여러 매물을 나란히 비교할 수 있습니다.</div>`;
+    return;
+  }
+
+  const selectedItems = savedHistory.filter((item) => item.selected);
+  const comparePool = selectedItems.length > 0 ? selectedItems : savedHistory;
+  const minAvg = Math.min(...comparePool.map((c) => c.avgRealMonthlyWon));
+  const maxAvg = Math.max(...comparePool.map((c) => c.avgRealMonthlyWon), 1);
+
+  const barsHtml =
+    comparePool.length >= 2
+      ? `
+      <div class="compare-bars">
+        ${comparePool
+          .map((c) => {
+            const pct = Math.max(15, Math.round((c.avgRealMonthlyWon / maxAvg) * 100));
+            const isWin = c.avgRealMonthlyWon === minAvg;
+            return `
+            <div class="compare-bar-item">
+              <div class="compare-bar-head">
+                <span><strong>${c.name}</strong>${isWin ? '<span class="winner-tag">실질 최저가</span>' : ''}</span>
+                <span class="tabular"><strong>월 ${formatWon(c.avgRealMonthlyWon)}</strong> <small style="color:var(--text-muted);">(명목 ${formatWon(c.monthlyRent)})</small></span>
+              </div>
+              <div class="compare-bar-track">
+                <div class="compare-bar-fill ${isWin ? 'winner' : ''}" style="width:${pct}%"></div>
+              </div>
+            </div>
+          `;
+          })
+          .join('')}
+      </div>
+    `
+      : '';
+
+  const rowsHtml = savedHistory
+    .map((c, idx) => {
+      const isWin = c.selected && comparePool.length > 1 && c.avgRealMonthlyWon === minAvg;
+      return `
+        <tr class="${isWin ? 'compare-row-winner' : ''}">
+          <td><input type="checkbox" data-toggle-compare="${idx}" ${c.selected ? 'checked' : ''} aria-label="${c.name} 비교 포함" /></td>
+          <td>
+            <strong>${c.name}</strong>${isWin ? '<span class="winner-tag">최저</span>' : ''}
+            <div class="help-text">${c.meta} · 효율 ${c.grade}</div>
+          </td>
+          <td class="num tabular">${formatWon(c.monthlyRent)}</td>
+          <td class="num tabular"><strong>${formatWon(c.avgRealMonthlyWon)}</strong><div class="help-text">+${c.extraPct}%</div></td>
+          <td class="num tabular">${formatWon(c.winterPeakWon)}</td>
+          <td class="num tabular">${formatWon(c.summerPeakWon)}</td>
+          <td class="num tabular">${formatWon(c.annualTotalWon)}</td>
+          <td class="num" style="white-space:nowrap;">
+            <button type="button" class="btn btn-sm btn-soft" data-load-history="${idx}">불러오기</button>
+            <button type="button" class="btn btn-sm" data-remove-compare="${idx}">삭제</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  container.innerHTML = `
+    ${barsHtml}
+    <div class="compare-table-wrap">
+      <table class="data-table" aria-label="여러 매물 실질 월세 비교표">
+        <thead>
+          <tr>
+            <th style="width:32px;">비교</th>
+            <th>매물명 · 조건</th>
+            <th class="num">명목 월세</th>
+            <th class="num">연평균 실질 월세</th>
+            <th class="num">겨울 피크</th>
+            <th class="num">여름 피크</th>
+            <th class="num">연간 총액</th>
+            <th class="num">관리</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `;
 }
 
 function applyExtractedFields(extracted = {}) {
@@ -494,7 +553,7 @@ function applyExtractedFields(extracted = {}) {
   }
   state.activeSampleId = null;
   syncFormFromState();
-  onInputChanged();
+  updateFormHelperUI();
 }
 
 function openModal(id) {
@@ -520,6 +579,55 @@ function downloadFile(filename, content, mime = 'text/plain;charset=utf-8') {
 }
 
 function bindEvents() {
+  $('brandHomeBtn').addEventListener('click', (e) => {
+    e.preventDefault();
+    goToStep(1);
+  });
+
+  document.querySelectorAll('.stepper-item').forEach((btn) => {
+    btn.addEventListener('click', () => goToStep(Number(btn.dataset.step)));
+  });
+
+  document.querySelectorAll('[data-next-step]').forEach((btn) => {
+    btn.addEventListener('click', () => goToStep(Number(btn.dataset.nextStep)));
+  });
+  document.querySelectorAll('[data-prev-step]').forEach((btn) => {
+    btn.addEventListener('click', () => goToStep(Number(btn.dataset.prevStep)));
+  });
+
+  $('btnRunAnalysis').addEventListener('click', () => goToStep(5));
+
+  $('btnNewProperty').addEventListener('click', () => {
+    state.propertyName = '';
+    state.address = '';
+    state.activeSampleId = null;
+    state.ledgerVerified = false;
+    $('listingUrl').value = '';
+    $('listingText').value = '';
+    setBanner('importStatus', '', '');
+    setBanner('addressLookupStatus', '', '');
+    syncFormFromState();
+    updateFormHelperUI();
+    goToStep(1);
+  });
+
+  $('btnOpenHistoryDrawer').addEventListener('click', () => {
+    goToStep(5, { scrollTop: false });
+    setTimeout(() => {
+      $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  });
+
+  document.querySelectorAll('.method-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      const method = card.dataset.method;
+      selectInputMethod(method);
+      if (method === 'manual') {
+        goToStep(2);
+      }
+    });
+  });
+
   $('samplePillsContainer').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sample-id]');
     if (!btn) return;
@@ -534,28 +642,29 @@ function bindEvents() {
       enabled: sample.data.floorPosition === 'semi_basement' && a.id === 'dehumidifier' ? true : a.enabled,
     }));
     syncFormFromState();
-    onInputChanged();
-    setBanner('importStatus', `샘플 매물 "${sample.title}"을 불러왔습니다. 조건을 확인한 뒤 [실질 월세 분석하기] 버튼을 눌러 결과를 확인하세요.`, 'success');
+    updateFormHelperUI();
+    setBanner('importStatus', `"${sample.title}" 샘플을 불러왔습니다. 다음 단계에서 조건을 확인하거나 바로 보고서를 보세요.`, 'success');
   });
 
   async function handleListingScreenshotFile(file) {
     if (!file) return;
     if (!file.type || !file.type.startsWith('image/')) {
-      setBanner('importStatus', '이미지 파일(PNG, JPG, WebP) 캡처만 분석할 수 있습니다.', 'warn');
+      setBanner('importStatus', 'PNG, JPG 등 이미지 캡처 파일만 분석할 수 있습니다.', 'warn');
       return;
     }
 
+    selectInputMethod('screenshot');
     const previewUrl = URL.createObjectURL(file);
     $('screenshotPreviewImg').src = previewUrl;
     $('screenshotPreviewMeta').textContent = `${file.name || '클립보드 캡처'} 분석 중...`;
     $('screenshotPreviewWrap').hidden = false;
     $('btnUploadScreenshot').disabled = true;
     $('btnUploadScreenshot').textContent = 'AI 판독 중...';
-    setBanner('importStatus', '매물 스크린샷을 Gemini AI가 판독하여 항목을 추출하고 있습니다...', '');
+    setBanner('importStatus', '캡처 화면에서 매물 정보를 추출하고 있습니다...', '');
 
     try {
       const { base64, mimeType } = await compressImageFileToBase64(file, 1600, 0.84);
-      const { parsed, via } = await analyzeListingScreenshotWithGemini(
+      const { parsed } = await analyzeListingScreenshotWithGemini(
         base64,
         mimeType,
         getStoredKey(STORAGE_KEYS.geminiKey)
@@ -564,19 +673,11 @@ function bindEvents() {
         ([k, v]) => k !== 'notes' && v !== null && v !== undefined && v !== ''
       ).length;
       if (extractedCount === 0) {
-        setBanner(
-          'importStatus',
-          '이미지에서 매물 가격·면적·층수 정보를 찾지 못했습니다. 매물 상세 정보 영역이 잘 보이도록 캡처해 다시 올려주세요.',
-          'warn'
-        );
+        setBanner('importStatus', '이미지에서 가격·면적 정보를 찾지 못했습니다. 매물 상세 영역을 캡처해 주세요.', 'warn');
       } else {
         applyExtractedFields(parsed);
-        $('screenshotPreviewMeta').textContent = `추출 완료 (${extractedCount}개 항목 자동 반영)`;
-        setBanner(
-          'importStatus',
-          `스크린샷에서 ${extractedCount}개 항목을 자동 입력했습니다! (${via === 'direct_byok' ? '브라우저 키' : '서버 AI'}) 아래 내용을 확인한 뒤 [실질 월세 분석하기]를 눌러주세요.${parsed.notes ? ` 메모: ${parsed.notes}` : ''}`,
-          'success'
-        );
+        $('screenshotPreviewMeta').textContent = `${extractedCount}개 항목 자동 입력 완료`;
+        setBanner('importStatus', `캡처에서 ${extractedCount}개 항목을 자동 입력했습니다! [다음]을 눌러 확인해 주세요.`, 'success');
       }
     } catch (err) {
       $('screenshotPreviewMeta').textContent = '판독 실패';
@@ -615,6 +716,7 @@ function bindEvents() {
         const blob = item.getAsFile();
         if (blob) {
           e.preventDefault();
+          if (currentStep !== 1) goToStep(1);
           handleListingScreenshotFile(blob);
           break;
         }
@@ -622,14 +724,82 @@ function bindEvents() {
     }
   });
 
+  $('listingUrl').addEventListener('input', (e) => {
+    const p = detectListingPlatform(e.target.value);
+    $('platformTag').textContent = p ? p.name : '링크 대기';
+  });
+
+  $('btnFetchUrl').addEventListener('click', async () => {
+    const btn = $('btnFetchUrl');
+    btn.disabled = true;
+    btn.textContent = '조회 중...';
+    const res = await fetchListingUrlMetadata($('listingUrl').value.trim());
+    btn.disabled = false;
+    btn.textContent = '링크 조회';
+    if (res.foundFields.length > 0) {
+      applyExtractedFields(res.extracted);
+      setBanner('importStatus', `${res.reason} (${res.foundFields.join(', ')})`, 'success');
+    } else {
+      setBanner('importStatus', res.reason, 'warn');
+    }
+  });
+
+  $('btnParseText').addEventListener('click', () => {
+    const text = $('listingText').value.trim();
+    if (!text) {
+      setBanner('importStatus', '매물 설명 텍스트를 먼저 붙여넣어 주세요.', 'warn');
+      return;
+    }
+    const { extracted, foundFields } = parseKoreanListingText(text, $('listingUrl').value);
+    if (foundFields.length === 0) {
+      setBanner('importStatus', '인식된 항목이 없습니다. 월세·면적·준공년도가 포함된 설명을 넣어주세요.', 'warn');
+      return;
+    }
+    applyExtractedFields(extracted);
+    setBanner('importStatus', `${foundFields.length}개 항목 추출 완료: ${foundFields.join(', ')}`, 'success');
+  });
+
+  $('btnParseWithGemini').addEventListener('click', async () => {
+    const text = $('listingText').value.trim();
+    if (!text) {
+      setBanner('importStatus', 'AI로 분석할 텍스트를 먼저 입력해 주세요.', 'warn');
+      return;
+    }
+    const btn = $('btnParseWithGemini');
+    btn.disabled = true;
+    btn.textContent = 'AI 분석 중...';
+    try {
+      const { parsed } = await analyzeListingWithGemini(text, $('listingUrl').value, getStoredKey(STORAGE_KEYS.geminiKey));
+      applyExtractedFields(parsed);
+      setBanner('importStatus', 'Gemini AI가 매물 정보를 자동 입력했습니다. [다음]에서 확인하세요.', 'success');
+    } catch (err) {
+      setBanner('importStatus', err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Gemini AI 추출';
+    }
+  });
+
+  $('step1AddressInput').addEventListener('input', (e) => {
+    state.address = e.target.value;
+    $('address').value = e.target.value;
+    const z = inferClimateZoneFromAddress(e.target.value);
+    if (z) {
+      state.climateZone = z;
+      $('climateZone').value = z;
+    }
+    updateFormHelperUI();
+  });
+
   async function runAddressBuildingLookup(extraCodes = {}) {
+    const addr = ($('step1AddressInput').value || $('address').value || '').trim();
     const btn = $('btnLookupAddress');
     btn.disabled = true;
     btn.textContent = '조회 중...';
-    setBanner('addressLookupStatus', '주소지를 바탕으로 건축물대장·건물 정보를 조회하고 있습니다...', '');
+    setBanner('addressLookupStatus', '건축물대장 및 건물 정보를 조회하고 있습니다...', '');
 
     const res = await lookupBuildingInfoByAddress({
-      address: $('address').value,
+      address: addr,
       sigunguCd: extraCodes.sigunguCd || $('sigunguCd').value,
       bjdongCd: extraCodes.bjdongCd || $('bjdongCd').value,
       bun: extraCodes.bun || $('bun').value,
@@ -639,7 +809,7 @@ function bindEvents() {
     });
 
     btn.disabled = false;
-    btn.textContent = '건물정보 불러오기';
+    btn.textContent = '건물정보 조회';
 
     if (res.resolvedCodes) {
       if (res.resolvedCodes.sigunguCd) $('sigunguCd').value = res.resolvedCodes.sigunguCd;
@@ -650,12 +820,12 @@ function bindEvents() {
 
     if (res.mode === 'official_ledger') {
       state.ledgerVerified = true;
-      $('ledgerBadge').textContent = '건축물대장 확인';
+      $('ledgerBadge').textContent = '대장 확인';
       $('ledgerBadge').className = 'auto-tag verified';
       applyExtractedFields(res.extracted);
       setBanner('addressLookupStatus', res.message, 'success');
     } else if (res.mode === 'ai_search_fallback') {
-      $('ledgerBadge').textContent = 'AI 공개정보 참고';
+      $('ledgerBadge').textContent = 'AI 참고';
       $('ledgerBadge').className = 'auto-tag';
       applyExtractedFields(res.extracted);
       setBanner('addressLookupStatus', res.message, 'success');
@@ -664,21 +834,20 @@ function bindEvents() {
         state.climateZone = res.inferredZone;
         $('climateZone').value = res.inferredZone;
         $('ledgerBadge').textContent = '기후권역 자동';
-        onInputChanged();
+        updateFormHelperUI();
       }
       setBanner('addressLookupStatus', res.message, res.ok ? 'warn' : 'error');
     }
   }
 
-  $('btnSearchAddress').addEventListener('click', async () => {
-    const btn = $('btnSearchAddress');
-    btn.disabled = true;
-    btn.textContent = '검색 열기...';
+  async function triggerKakaoSearch(triggerBtn) {
+    triggerBtn.disabled = true;
     try {
       const picked = await openKakaoAddressSearch();
       if (picked) {
         state.address = picked.address;
         $('address').value = picked.address;
+        $('step1AddressInput').value = picked.address;
         if (picked.buildingName) {
           state.propertyName = picked.buildingName;
           $('propertyName').value = picked.buildingName;
@@ -695,178 +864,39 @@ function bindEvents() {
         if (picked.bjdongCd) $('bjdongCd').value = picked.bjdongCd;
         if (picked.bun) $('bun').value = picked.bun;
         if (picked.ji) $('ji').value = picked.ji;
-        onInputChanged();
+        updateFormHelperUI();
         await runAddressBuildingLookup(picked);
       }
     } catch (err) {
       setBanner('addressLookupStatus', err.message, 'warn');
     } finally {
-      btn.disabled = false;
-      btn.textContent = '주소 검색';
+      triggerBtn.disabled = false;
     }
-  });
+  }
 
+  $('btnSearchAddress').addEventListener('click', () => triggerKakaoSearch($('btnSearchAddress')));
+  $('btnSearchAddressStep2').addEventListener('click', () => triggerKakaoSearch($('btnSearchAddressStep2')));
   $('btnLookupAddress').addEventListener('click', () => runAddressBuildingLookup());
 
-  $('listingUrl').addEventListener('input', (e) => {
-    const p = detectListingPlatform(e.target.value);
-    $('platformTag').textContent = p ? p.name : '링크 대기';
-  });
-
-  $('btnFetchUrl').addEventListener('click', async () => {
-    const url = $('listingUrl').value.trim();
-    const btn = $('btnFetchUrl');
-    btn.disabled = true;
-    btn.textContent = '조회 중...';
-    setBanner('importStatus', '매물 링크에서 공개 메타데이터를 확인하고 있습니다...', '');
-
-    const res = await fetchListingUrlMetadata(url);
-    btn.disabled = false;
-    btn.textContent = '링크 조회';
-
-    if (res.foundFields.length > 0) {
-      applyExtractedFields(res.extracted);
-      setBanner('importStatus', `${res.reason} (추출 항목: ${res.foundFields.join(', ')})`, 'success');
-    } else {
-      setBanner('importStatus', res.reason, 'warn');
-    }
-  });
-
-  $('btnParseText').addEventListener('click', () => {
-    const text = $('listingText').value.trim();
-    if (!text) {
-      setBanner('importStatus', '매물 페이지의 설명 텍스트를 먼저 붙여넣어 주세요.', 'warn');
-      return;
-    }
-    const { extracted, foundFields } = parseKoreanListingText(text, $('listingUrl').value);
-    if (foundFields.length === 0) {
-      setBanner('importStatus', '인식된 숫자/키워드가 적습니다. 보증금/월세·면적·준공년도가 포함된 설명을 넣어주세요.', 'warn');
-      return;
-    }
-    applyExtractedFields(extracted);
-    setBanner('importStatus', `텍스트에서 ${foundFields.length}개 항목을 추출해 반영했습니다: ${foundFields.join(', ')}`, 'success');
-  });
-
-  $('btnParseWithGemini').addEventListener('click', async () => {
-    const text = $('listingText').value.trim();
-    if (!text) {
-      setBanner('importStatus', 'AI로 분석할 매물 텍스트를 먼저 입력해 주세요.', 'warn');
-      return;
-    }
-    const btn = $('btnParseWithGemini');
-    btn.disabled = true;
-    btn.textContent = 'AI 분석 중...';
-    try {
-      const { parsed, via } = await analyzeListingWithGemini(text, $('listingUrl').value, getStoredKey(STORAGE_KEYS.geminiKey));
-      applyExtractedFields(parsed);
-      setBanner(
-        'importStatus',
-        `Gemini AI(${via === 'direct_byok' ? '브라우저 키' : '서버 프록시'})가 매물 정보를 구조화해 반영했습니다.${parsed.notes ? ` 메모: ${parsed.notes}` : ''}`,
-        'success'
-      );
-    } catch (err) {
-      setBanner('importStatus', err.message, 'error');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Gemini AI 정밀 추출';
-    }
-  });
-
-  $('btnUploadBlueprint').addEventListener('click', () => $('blueprintFile').click());
-  $('blueprintFile').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      setBanner('blueprintStatus', '파일 크기가 10MB를 초과합니다. 더 가벼운 이미지나 PDF를 업로드해 주세요.', 'error');
-      return;
-    }
-
-    setBanner('blueprintStatus', `"${file.name}" 도면을 Gemini 멀티모달 AI로 판독하는 중입니다...`, '');
-    try {
-      const { base64, mimeType } = await compressImageFileToBase64(file, 1800, 0.85);
-      const { parsed } = await analyzeBlueprintWithGemini(
-        base64,
-        mimeType,
-        getStoredKey(STORAGE_KEYS.geminiKey)
-      );
-      if (parsed.areaM2) state.areaM2 = parsed.areaM2;
-      if (parsed.floorPosition) state.floorPosition = parsed.floorPosition;
-      if (parsed.pilotiRatioPct !== null && parsed.pilotiRatioPct !== undefined) {
-        state.pilotiRatioPct = parsed.pilotiRatioPct;
-        state.pilotiRatioUserTouched = true;
-      }
-      if (parsed.exposedWallCount) state.exposedWallCount = parsed.exposedWallCount;
-      if (parsed.uValues && Object.values(parsed.uValues).some((v) => v !== null)) {
-        state.blueprintOverrideEnabled = true;
-        state.blueprintUValues = {
-          wall: parsed.uValues.wall ?? state.blueprintUValues.wall,
-          roof: parsed.uValues.roof ?? state.blueprintUValues.roof,
-          floor: parsed.uValues.floor ?? state.blueprintUValues.floor,
-          window: parsed.uValues.window ?? state.blueprintUValues.window,
-          shgc: parsed.uValues.shgc ?? state.blueprintUValues.shgc,
-        };
-      }
-      if (parsed.windowAreas && Object.values(parsed.windowAreas).some((v) => v !== null && v > 0)) {
-        state.customWindowsEnabled = true;
-        state.windowAreas = {
-          N: parsed.windowAreas.N || 0,
-          E: parsed.windowAreas.E || 0,
-          S: parsed.windowAreas.S || 0,
-          W: parsed.windowAreas.W || 0,
-        };
-      }
-      syncFormFromState();
-      onInputChanged();
-      setBanner('blueprintStatus', `도면 판독 완료 (도면 실측값 최우선 반영): ${parsed.summary || '단열·평면 정보 적용됨'}`, 'success');
-    } catch (err) {
-      setBanner(
-        'blueprintStatus',
-        `${err.message} (도면의 열관류율 값을 아신다면 아래 "도면 열관류율 직접 입력" 칸에 바로 넣으실 수 있습니다.)`,
-        'warn'
-      );
-    } finally {
-      e.target.value = '';
-    }
-  });
-
   $('btnQueryLedger').addEventListener('click', async () => {
-    const btn = $('btnQueryLedger');
-    btn.disabled = true;
-    btn.textContent = '조회 중...';
     const res = await queryBuildingLedger({
-      address: $('address').value,
+      address: $('step1AddressInput').value || $('address').value,
       sigunguCd: $('sigunguCd').value,
       bjdongCd: $('bjdongCd').value,
       bun: $('bun').value,
       ji: $('ji').value,
       serviceKey: getStoredKey(STORAGE_KEYS.ledgerKey),
     });
-    btn.disabled = false;
-    btn.textContent = '건축물대장 조회';
-
     if (res.mode === 'live_api' && res.record) {
-      if (res.record.permitYear) state.permitYear = res.record.permitYear;
-      if (res.record.bldNm) state.propertyName = res.record.bldNm;
-      if (res.record.platPlc) state.address = res.record.platPlc;
-      if (res.inferredZone) state.climateZone = res.inferredZone;
       state.ledgerVerified = true;
-      syncFormFromState();
-      onInputChanged();
-      setBanner(
-        'ledgerStatus',
-        `${res.message} · 사용승인일 ${res.record.useAprDay || '-'} · 구조: ${res.record.strctCdNm || '-'} · 지상 ${res.record.grndFlrCnt || '-'}층 / 지하 ${res.record.ugrndFlrCnt || 0}층`,
-        'success'
-      );
+      applyExtractedFields({
+        permitYear: res.record.permitYear,
+        propertyName: res.record.bldNm || state.propertyName,
+        address: res.record.platPlc || state.address,
+      });
+      setBanner('addressLookupStatus', res.message, 'success');
     } else {
-      if (res.inferredZone) {
-        state.climateZone = res.inferredZone;
-        $('climateZone').value = res.inferredZone;
-      }
-      if (res.detectedSigungu && !$('sigunguCd').value) {
-        $('sigunguCd').value = res.detectedSigungu.sigunguCd;
-      }
-      onInputChanged();
-      setBanner('ledgerStatus', res.message, res.ok ? 'warn' : 'error');
+      setBanner('addressLookupStatus', res.message, 'warn');
     }
   });
 
@@ -913,6 +943,7 @@ function bindEvents() {
         state[id] = el.value === '' ? null : Number(el.value);
       } else if (type === 'address') {
         state.address = el.value;
+        $('step1AddressInput').value = el.value;
         const z = inferClimateZoneFromAddress(el.value);
         if (z) {
           state.climateZone = z;
@@ -939,57 +970,32 @@ function bindEvents() {
         state[id] = el.value;
       }
       state.activeSampleId = null;
-      onInputChanged();
+      updateFormHelperUI();
     });
   }
 
-  const checkIds = [
-    'includeWaterInMgmt',
-    'includeGasInMgmt',
-    'includeElectricInMgmt',
-    'includeDepositOpportunityCost',
-    'customWindowsEnabled',
-    'blueprintOverrideEnabled',
-  ];
-  for (const id of checkIds) {
-    $(id).addEventListener('change', (e) => {
-      state[id] = e.target.checked;
-      onInputChanged();
-    });
-  }
+  ['includeWaterInMgmt', 'includeGasInMgmt', 'includeElectricInMgmt', 'includeDepositOpportunityCost', 'customWindowsEnabled'].forEach(
+    (id) => {
+      $(id).addEventListener('change', (e) => {
+        state[id] = e.target.checked;
+        updateFormHelperUI();
+      });
+    }
+  );
 
-  const winMap = [
+  [
     ['winS', 'S'],
     ['winE', 'E'],
     ['winW', 'W'],
     ['winN', 'N'],
-  ];
-  for (const [elId, dir] of winMap) {
+  ].forEach(([elId, dir]) => {
     $(elId).addEventListener('input', (e) => {
       state.windowAreas[dir] = Math.max(0, Number(e.target.value) || 0);
       state.customWindowsEnabled = true;
       $('customWindowsEnabled').checked = true;
-      onInputChanged();
+      updateFormHelperUI();
     });
-  }
-
-  const bpMap = [
-    ['bpWallU', 'wall'],
-    ['bpRoofU', 'roof'],
-    ['bpFloorU', 'floor'],
-    ['bpWindowU', 'window'],
-  ];
-  for (const [elId, key] of bpMap) {
-    $(elId).addEventListener('input', (e) => {
-      const val = Number(e.target.value);
-      if (val > 0) {
-        state.blueprintUValues[key] = val;
-        state.blueprintOverrideEnabled = true;
-        $('blueprintOverrideEnabled').checked = true;
-        onInputChanged();
-      }
-    });
-  }
+  });
 
   $('lifestylePreset').addEventListener('change', (e) => {
     const p = LIFESTYLE_PRESETS[e.target.value];
@@ -1001,7 +1007,7 @@ function bindEvents() {
     state.heatingTempC = p.heatingTempC;
     state.coolingTempC = p.coolingTempC;
     syncFormFromState();
-    onInputChanged();
+    updateFormHelperUI();
   });
 
   $('applianceList').addEventListener('change', (e) => {
@@ -1009,7 +1015,7 @@ function bindEvents() {
     if (toggleIdx !== undefined) {
       state.appliances[Number(toggleIdx)].enabled = e.target.checked;
       renderApplianceList();
-      onInputChanged();
+      updateFormHelperUI();
     }
   });
   $('applianceList').addEventListener('input', (e) => {
@@ -1017,10 +1023,10 @@ function bindEvents() {
     const hIdx = e.target.dataset.appHours;
     if (wIdx !== undefined) {
       state.appliances[Number(wIdx)].watts = Math.max(0, Number(e.target.value) || 0);
-      onInputChanged();
+      updateFormHelperUI();
     } else if (hIdx !== undefined) {
       state.appliances[Number(hIdx)].hoursPerDay = Math.min(24, Math.max(0, Number(e.target.value) || 0));
-      onInputChanged();
+      updateFormHelperUI();
     }
   });
 
@@ -1041,11 +1047,7 @@ function bindEvents() {
     $('newAppWatts').value = '';
     $('newAppHours').value = '';
     renderApplianceList();
-    onInputChanged();
-  });
-
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    updateFormHelperUI();
   });
 
   const handleMonthSelect = (e) => {
@@ -1065,9 +1067,9 @@ function bindEvents() {
     const btn = $('btnGenerateAiReport');
     const box = $('aiReportBox');
     btn.disabled = true;
-    btn.textContent = 'AI 분석 중...';
+    btn.textContent = '진단 중...';
     box.hidden = false;
-    box.textContent = 'Gemini AI가 건물 열손실과 공과금 구조를 진단하고 있습니다...';
+    box.textContent = 'Gemini AI가 열손실과 공과금 구조를 진단하고 있습니다...';
     try {
       const { report } = await generateAiAdvisorReport(
         state,
@@ -1081,18 +1083,48 @@ function bindEvents() {
       box.textContent = `안내: ${err.message}`;
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Gemini 심층 진단';
+      btn.textContent = 'Gemini 진단';
     }
   });
 
-  $('btnSaveCompare').addEventListener('click', saveCurrentToCompare);
-  $('btnAddCurrentToCompare').addEventListener('click', saveCurrentToCompare);
+  $('btnSaveCompare').addEventListener('click', () => {
+    saveCurrentToHistory({ forceNew: false });
+    $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('btnAddCurrentToCompare').addEventListener('click', () => saveCurrentToHistory({ forceNew: true }));
+  $('btnClearHistory').addEventListener('click', () => {
+    savedHistory = [];
+    persistHistory();
+    renderCompareSection();
+  });
+
+  $('compareContainer').addEventListener('change', (e) => {
+    const idx = e.target.dataset.toggleCompare;
+    if (idx !== undefined && savedHistory[Number(idx)]) {
+      savedHistory[Number(idx)].selected = e.target.checked;
+      persistHistory();
+      renderCompareSection();
+    }
+  });
+
   $('compareContainer').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-remove-compare]');
-    if (!btn) return;
-    savedComparisons.splice(Number(btn.dataset.removeCompare), 1);
-    saveComparisonsToStorage();
-    renderCompareTab();
+    const removeBtn = e.target.closest('[data-remove-compare]');
+    if (removeBtn) {
+      savedHistory.splice(Number(removeBtn.dataset.removeCompare), 1);
+      persistHistory();
+      renderCompareSection();
+      return;
+    }
+    const loadBtn = e.target.closest('[data-load-history]');
+    if (loadBtn) {
+      const item = savedHistory[Number(loadBtn.dataset.loadHistory)];
+      if (item && item.snapshotState) {
+        Object.assign(state, JSON.parse(JSON.stringify(item.snapshotState)));
+        syncFormFromState();
+        updateFormHelperUI();
+        goToStep(2);
+      }
+    }
   });
 
   $('btnOpenSettings').addEventListener('click', async () => {
@@ -1103,12 +1135,12 @@ function bindEvents() {
       const resp = await fetch('/api/health');
       if (resp.ok) {
         const h = await resp.json();
-        $('serverHealthInfo').textContent = `백엔드 프록시 연결됨 · 서버 Gemini 키: ${h.hasServerGeminiKey ? '설정됨' : '미설정'} · 서버 건축물대장 키: ${h.hasServerLedgerKey ? '설정됨' : '미설정'}`;
+        $('serverHealthInfo').textContent = `백엔드 연결됨 · Gemini 키: ${h.hasServerGeminiKey ? '설정됨' : '미설정'} · 건축물대장 키: ${h.hasServerLedgerKey ? '설정됨' : '미설정'}`;
       } else {
         throw new Error('static');
       }
     } catch {
-      $('serverHealthInfo').textContent = '정적 웹 모드 (GitHub Pages 등): 위 칸에 Gemini API 키를 입력하면 브라우저에서 바로 AI 분석이 동작합니다.';
+      $('serverHealthInfo').textContent = '정적 웹 모드: 위 칸에 Gemini API 키를 입력하면 바로 AI 기능이 동작합니다.';
     }
   });
 
@@ -1134,27 +1166,23 @@ function bindEvents() {
   });
 
   $('btnOpenExport').addEventListener('click', () => {
-    if (!latestResult || isResultStale) {
-      runAnalysisAndReveal({ scrollToResult: false });
-    }
+    if (!latestResult) runAnalysisAndRenderReport({ autoSave: false });
     $('exportPreview').value = generateEnergyPlusIdfSnippet(state, latestResult.sim);
     openModal('exportModal');
   });
 
   $('btnDownloadIdf').addEventListener('click', () => {
     if (!latestResult) return;
-    const content = generateEnergyPlusIdfSnippet(state, latestResult.sim);
-    downloadFile('realrent-unit-model.idf', content);
+    downloadFile('realrent-unit-model.idf', generateEnergyPlusIdfSnippet(state, latestResult.sim));
   });
 
   $('btnDownloadJson').addEventListener('click', () => {
     if (!latestResult) return;
-    const content = JSON.stringify(
-      generateOpenStudioModelJson(state, latestResult.sim, latestResult.cost),
-      null,
-      2
+    downloadFile(
+      'realrent-openstudio-model.json',
+      JSON.stringify(generateOpenStudioModelJson(state, latestResult.sim, latestResult.cost), null, 2),
+      'application/json;charset=utf-8'
     );
-    downloadFile('realrent-openstudio-model.json', content, 'application/json;charset=utf-8');
   });
 
   $('btnOpenSectionGuide').addEventListener('click', () => openModal('sectionModal'));
@@ -1173,20 +1201,10 @@ function bindEvents() {
       document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
     }
   });
-
-  $('btnRunAnalysis').addEventListener('click', () => runAnalysisAndReveal({ scrollToResult: true }));
-  $('btnRunAnalysisFromRight').addEventListener('click', () => runAnalysisAndReveal({ scrollToResult: true }));
-  $('btnReanalyzeStale').addEventListener('click', () => runAnalysisAndReveal({ scrollToResult: false }));
-
-  $('btnScrollToResult').addEventListener('click', () => {
-    if (!hasAnalyzed || isResultStale) {
-      runAnalysisAndReveal({ scrollToResult: true });
-    } else {
-      $('heroSummaryCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  });
 }
 
 syncFormFromState();
 bindEvents();
+selectInputMethod('screenshot');
 updateFormHelperUI();
+goToStep(1, { scrollTop: false });
