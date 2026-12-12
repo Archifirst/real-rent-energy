@@ -1,6 +1,6 @@
 /**
  * Vercel Serverless Function: Google Gemini 2.5 Flash 보안 프록시
- * - 텍스트·멀티모달(매물 캡처/건축 도면) 및 선택적 Google Search Grounding 지원
+ * - 텍스트·멀티모달(매물 캡처 이미지·PDF 문서) 및 선택적 Google Search Grounding 지원
  */
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -38,7 +38,7 @@ export default async function handler(req, res) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(26000),
+      signal: AbortSignal.timeout(45000),
     });
     if (!resp.ok) {
       const errText = await resp.text();
@@ -49,6 +49,10 @@ export default async function handler(req, res) {
       data?.candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') || '';
     return res.status(200).json({ ok: true, text });
   } catch (err) {
-    return res.status(502).json({ ok: false, message: `Gemini 호출 실패: ${err.message}` });
+    const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    const message = isTimeout
+      ? 'Gemini 분석 시간이 초과되었습니다. PDF 페이지가 많다면 핵심 페이지만 캡처해 다시 시도해 주세요.'
+      : `Gemini 호출 실패: ${err.message}`;
+    return res.status(502).json({ ok: false, message });
   }
 }

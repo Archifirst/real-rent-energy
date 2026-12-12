@@ -832,7 +832,11 @@ input[type="range"] {
   border-top: 1px solid var(--accent-border);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+}
+
+.screenshot-preview-wrap [hidden] {
+  display: none !important;
 }
 
 .screenshot-preview-wrap img {
@@ -841,6 +845,45 @@ input[type="range"] {
   object-fit: cover;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.pdf-preview-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  background: var(--rose-soft);
+  border: 1px solid var(--rose-border);
+  color: var(--rose);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.pdf-preview-badge span {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.screenshot-preview-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.screenshot-preview-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* STEP 3 Floor & Piloti */

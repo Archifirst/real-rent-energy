@@ -211,6 +211,7 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
     def _handle_building_ledger(self):
         body = self._read_json_body()
         service_key = str(body.get("serviceKey") or os.environ.get("DATA_GO_KR_SERVICE_KEY") or "").strip()
+        address = str(body.get("address", "")).strip()
         sigungu_cd = re.sub(r"\D", "", str(body.get("sigunguCd", "")))
         bjdong_cd = re.sub(r"\D", "", str(body.get("bjdongCd", "")))
         bun = re.sub(r"\D", "", str(body.get("bun", "0"))).zfill(4)
@@ -225,15 +226,41 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
                 },
             )
             return
-        if len(sigungu_cd) != 5 or len(bjdong_cd) != 5:
-            self._send_json(
-                400,
-                {"ok": False, "message": "시군구코드(5자리)와 법정동코드(5자리)가 필요합니다."},
-            )
-            return
 
         # 인증키가 이미 URL 인코딩되어 있는지 여부에 따라 안전하게 구성
         encoded_key = service_key if "%" in service_key else urllib.parse.quote(service_key, safe="")
+
+        # 법정동코드가 비어 있고 주소가 있으면 행안부 StanReginCd API로 자동 해석 시도
+        if (len(sigungu_cd) != 5 or len(bjdong_cd) != 5) and address:
+            region_match = re.search(
+                r"([가-힣]+(?:시|도)?\s*[가-힣]+(?:구|군|시)\s+[가-힣0-9]+(?:동|읍|면|가|리))",
+                address,
+            )
+            q_name = region_match.group(1).strip() if region_match else re.sub(r"\d+(?:-\d+)?", "", address).strip()
+            if q_name:
+                reg_url = (
+                    f"https://apis.data.go.kr/1741000/StanReginCd/getStanReginCdList"
+                    f"?serviceKey={encoded_key}&pageNo=1&numOfRows=5&type=json&flag=Y"
+                    f"&locatadd_nm={urllib.parse.quote(q_name)}"
+                )
+                try:
+                    with urllib.request.urlopen(reg_url, timeout=6) as r_resp:
+                        r_data = json.loads(r_resp.read().decode("utf-8", errors="replace"))
+                    rows = (r_data.get("StanReginCd") or [None, {}])[1].get("row") or []
+                    if rows:
+                        code10 = re.sub(r"\D", "", str(rows[0].get("region_cd", "")))
+                        if len(code10) == 10:
+                            sigungu_cd, bjdong_cd = code10[:5], code10[5:10]
+                except Exception:
+                    pass
+
+        if len(sigungu_cd) != 5 or len(bjdong_cd) != 5:
+            self._send_json(
+                200,
+                {"ok": False, "message": "시군구코드(5자리)와 법정동코드(5자리)를 찾지 못했습니다. [주소 검색]을 이용해 주세요."},
+            )
+            return
+
         query = (
             f"serviceKey={encoded_key}&sigunguCd={sigungu_cd}&bjdongCd={bjdong_cd}"
             f"&platGbCd=0&bun={bun}&ji={ji}&numOfRows=5&pageNo=1&_type=json"
@@ -289,6 +316,7 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
 
         prompt = str(body.get("prompt", "")).strip()
         inline_data = body.get("inlineData")
+        use_google_search = bool(body.get("useGoogleSearch", False))
         if not prompt:
             self._send_json(400, {"ok": False, "message": "프롬프트가 비어 있습니다."})
             return
@@ -308,9 +336,10 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
             "https://generativelanguage.googleapis.com/v1beta/models/"
             f"gemini-2.5-flash:generateContent?key={urllib.parse.quote(api_key)}"
         )
-        req_payload = json.dumps(
-            {"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2}}
-        ).encode("utf-8")
+        payload_obj = {"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.2}}
+        if use_google_search:
+            payload_obj["tools"] = [{"google_search": {}}]
+        req_payload = json.dumps(payload_obj).encode("utf-8")
         req = urllib.request.Request(
             endpoint,
             data=req_payload,
@@ -318,7 +347,7 @@ class RealRentHandler(http.server.SimpleHTTPRequestHandler):
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=45) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="replace"))
             candidates = data.get("candidates") or []
             text = ""

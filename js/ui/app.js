@@ -794,46 +794,100 @@ function bindEvents() {
     setBanner('importStatus', `"${sample.title}" 샘플을 불러왔습니다. 아래 버튼을 눌러 조건을 확인하세요.`, 'success');
   });
 
-  // 화면 캡처 업로드 & Ctrl+V 붙여넣기 -> Gemini Vision 자동 추출
+  // 화면 캡처 사진 & PDF 업로드 / 드래그 / Ctrl+V 붙여넣기 -> Gemini 멀티모달 자동 추출
+  let lastPreviewObjectUrl = '';
+
+  function formatFileSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   async function handleListingScreenshotFile(file) {
     if (!file) return;
-    if (!file.type || !file.type.startsWith('image/')) {
-      setBanner('importStatus', 'PNG, JPG 등 이미지 캡처 파일만 분석할 수 있습니다.', 'warn');
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+    const isImage = Boolean(file.type && file.type.startsWith('image/'));
+    if (!isImage && !isPdf) {
+      setBanner('importStatus', '이미지(PNG, JPG, WEBP) 또는 PDF 파일만 첨부할 수 있습니다.', 'warn');
       return;
     }
 
     selectInputMethod('screenshot');
-    const previewUrl = URL.createObjectURL(file);
-    $('screenshotPreviewImg').src = previewUrl;
-    $('screenshotPreviewMeta').textContent = `${file.name || '클립보드 캡처'} 분석 중...`;
+    if (lastPreviewObjectUrl) {
+      URL.revokeObjectURL(lastPreviewObjectUrl);
+      lastPreviewObjectUrl = '';
+    }
+
+    const previewImg = $('screenshotPreviewImg');
+    const pdfBadge = $('pdfPreviewBadge');
+    const previewName = $('screenshotPreviewName');
+    const sizeText = formatFileSize(file.size);
+    const displayName = file.name || (isPdf ? '첨부 PDF 문서' : '클립보드 캡처');
+
+    if (isPdf) {
+      previewImg.hidden = true;
+      previewImg.removeAttribute('src');
+      if (pdfBadge) pdfBadge.hidden = false;
+    } else {
+      lastPreviewObjectUrl = URL.createObjectURL(file);
+      previewImg.src = lastPreviewObjectUrl;
+      previewImg.hidden = false;
+      if (pdfBadge) pdfBadge.hidden = true;
+    }
+
+    if (previewName) {
+      previewName.textContent = sizeText ? `${displayName} (${sizeText})` : displayName;
+    }
+    $('screenshotPreviewMeta').textContent = isPdf ? 'PDF 문서 AI 판독 중...' : '캡처 이미지 AI 판독 중...';
     $('screenshotPreviewWrap').hidden = false;
     $('btnUploadScreenshot').disabled = true;
     $('btnUploadScreenshot').textContent = 'AI 판독 중...';
-    setBanner('importStatus', '캡처 화면에서 매물 정보를 추출하고 있습니다...', '');
+    setBanner(
+      'importStatus',
+      isPdf
+        ? 'PDF 문서에서 매물·건물 정보를 추출하고 있습니다...'
+        : '캡처 사진에서 매물 정보를 추출하고 있습니다...',
+      ''
+    );
 
     try {
-      const { base64, mimeType } = await compressImageFileToBase64(file, 1600, 0.84);
+      const clientApiKey = getStoredKey(STORAGE_KEYS.geminiKey);
+      const { base64, mimeType } = await compressImageFileToBase64(file, 1600, 0.84, {
+        maxPdfMB: clientApiKey ? 10 : 3.2,
+      });
       const { parsed } = await analyzeListingScreenshotWithGemini(
         base64,
         mimeType,
-        getStoredKey(STORAGE_KEYS.geminiKey)
+        clientApiKey
       );
       const extractedCount = Object.entries(parsed).filter(
         ([k, v]) => k !== 'notes' && v !== null && v !== undefined && v !== ''
       ).length;
       if (extractedCount === 0) {
-        setBanner('importStatus', '이미지에서 가격·면적 정보를 찾지 못했습니다. 매물 상세 영역을 캡처해 주세요.', 'warn');
+        $('screenshotPreviewMeta').textContent = '추출된 항목 없음';
+        setBanner(
+          'importStatus',
+          isPdf
+            ? 'PDF에서 가격·면적·건물 정보를 찾지 못했습니다. 매물 정보나 계약 조건이 포함된 PDF인지 확인해 주세요.'
+            : '이미지에서 가격·면적 정보를 찾지 못했습니다. 매물 상세 영역을 캡처해 주세요.',
+          'warn'
+        );
       } else {
         applyExtractedFields(parsed);
         $('screenshotPreviewMeta').textContent = `${extractedCount}개 항목 자동 입력 완료`;
-        setBanner('importStatus', `캡처에서 ${extractedCount}개 항목을 자동 입력했습니다! 아래 버튼을 눌러 확인해 주세요.`, 'success');
+        setBanner(
+          'importStatus',
+          `${isPdf ? 'PDF 문서' : '캡처 사진'}에서 ${extractedCount}개 항목을 자동 입력했습니다! 아래 버튼을 눌러 확인해 주세요.`,
+          'success'
+        );
       }
     } catch (err) {
       $('screenshotPreviewMeta').textContent = '판독 실패';
       setBanner('importStatus', err.message, 'error');
     } finally {
       $('btnUploadScreenshot').disabled = false;
-      $('btnUploadScreenshot').textContent = '캡처 사진 선택';
+      $('btnUploadScreenshot').textContent = '사진 · PDF 선택';
     }
   }
 
@@ -858,10 +912,20 @@ function bindEvents() {
   });
 
   document.addEventListener('paste', (e) => {
+    const files = e.clipboardData?.files;
+    if (files && files.length > 0) {
+      const f = files[0];
+      if (f && ((f.type && f.type.startsWith('image/')) || f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''))) {
+        e.preventDefault();
+        if (currentStep !== 1) goToStep(1);
+        handleListingScreenshotFile(f);
+        return;
+      }
+    }
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const item of items) {
-      if (item.type && item.type.startsWith('image/')) {
+      if (item.type && (item.type.startsWith('image/') || item.type === 'application/pdf')) {
         const blob = item.getAsFile();
         if (blob) {
           e.preventDefault();

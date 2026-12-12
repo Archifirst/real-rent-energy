@@ -1,5 +1,10 @@
 /**
  * Google Gemini API 통합 클라이언트 (Gemini 2.5 Flash)
+ *
+ * 이중 동작 모드(보안 + 편의성):
+ * 1. 서버 프록시 모드 (/api/gemini-analyze): Vercel 배포 또는 로컬 server.py에 GEMINI_API_KEY가 설정된 경우 안전하게 서버에서 호출
+ * 2. 브라우저 직접 호출 모드 (BYOK): GitHub Pages 정적 배포에서 사용자가 설정창에 본인의 Gemini API 키를 입력한 경우
+ *    Google 공식 REST API(generativelanguage.googleapis.com)로 직접 호출
  */
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
@@ -16,21 +21,44 @@ function extractJsonObject(rawText) {
   return JSON.parse(candidate.slice(start, end + 1));
 }
 
-export function compressImageFileToBase64(fileOrBlob, maxDim = 1600, quality = 0.84) {
+export function isPdfFile(fileOrBlob) {
+  if (!fileOrBlob) return false;
+  const mime = String(fileOrBlob.type || '').toLowerCase();
+  const name = String(fileOrBlob.name || '');
+  return mime === 'application/pdf' || /\.pdf$/i.test(name);
+}
+
+/**
+ * 모바일/고해상도 캡처 이미지 및 PDF 파일을 Gemini inline_data 전송 규격에 맞게 인코딩
+ * - 이미지는 Vercel 서버리스 4.5MB 한도 이내(<1.2MB)로 리사이즈·JPEG 압축
+ * - PDF는 원본 Base64로 인코딩 (서버 프록시 기본 3.2MB, BYOK 직접 호출 시 최대 10MB)
+ */
+export function compressImageFileToBase64(fileOrBlob, maxDim = 1600, quality = 0.84, options = {}) {
   return new Promise((resolve, reject) => {
-    const mime = fileOrBlob.type || 'image/png';
-    if (!mime.startsWith('image/')) {
-      if (fileOrBlob.size > 3.2 * 1024 * 1024) {
-        reject(new Error('PDF 파일은 3.2MB 이하만 업로드할 수 있습니다. 스크린샷 이미지로 올려주세요.'));
+    const pdf = isPdfFile(fileOrBlob);
+    const mime = pdf ? 'application/pdf' : (fileOrBlob.type || 'image/png');
+    const maxPdfMB = Number(options.maxPdfMB) > 0 ? Number(options.maxPdfMB) : 3.2;
+
+    if (pdf) {
+      if (fileOrBlob.size > maxPdfMB * 1024 * 1024) {
+        const guidance = maxPdfMB <= 3.5
+          ? `PDF 파일은 서버 프록시 한도상 ${maxPdfMB}MB 이하만 첨부할 수 있습니다. 상단 [API 설정]에 본인 Gemini 키를 입력하면 최대 10MB까지 분석되며, 핵심 페이지만 캡처해 올려도 됩니다.`
+          : `PDF 파일은 최대 ${maxPdfMB}MB 이하만 분석할 수 있습니다. 핵심 페이지만 캡처하거나 용량을 줄여 다시 첨부해 주세요.`;
+        reject(new Error(guidance));
         return;
       }
       const reader = new FileReader();
       reader.onload = () => {
         const str = String(reader.result || '');
-        resolve({ base64: str.includes(',') ? str.split(',')[1] : str, mimeType: mime });
+        resolve({ base64: str.includes(',') ? str.split(',')[1] : str, mimeType: 'application/pdf' });
       };
-      reader.onerror = () => reject(new Error('파일을 읽는 중 오류가 발생했습니다.'));
+      reader.onerror = () => reject(new Error('PDF 파일을 읽는 중 오류가 발생했습니다.'));
       reader.readAsDataURL(fileOrBlob);
+      return;
+    }
+
+    if (!mime.startsWith('image/')) {
+      reject(new Error('이미지(PNG, JPG, WEBP) 또는 PDF 파일만 첨부할 수 있습니다.'));
       return;
     }
 
@@ -78,6 +106,7 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
     });
   }
 
+  // 1) 클라이언트 API 키가 명시되어 있으면 직접 호출 (GitHub Pages 정적 환경 지원)
   if (clientApiKey && clientApiKey.trim()) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(clientApiKey.trim())}`;
     const body = {
@@ -88,7 +117,7 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
       body.tools = [{ google_search: {} }];
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 28000);
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const resp = await fetch(endpoint, {
         method: 'POST',
@@ -107,12 +136,16 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
       return { text, via: 'direct_byok' };
     } catch (e) {
       clearTimeout(timer);
+      if (e.name === 'AbortError') {
+        throw new Error('AI 분석 시간이 초과되었습니다. PDF 페이지가 많다면 핵심 페이지만 캡처해 다시 시도해 주세요.');
+      }
       throw e;
     }
   }
 
+  // 2) 서버 프록시 시도 (/api/gemini-analyze)
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 28000);
+  const timer = setTimeout(() => controller.abort(), 45000);
   try {
     const resp = await fetch('/api/gemini-analyze', {
       method: 'POST',
@@ -129,6 +162,9 @@ async function callGemini({ prompt, inlineData = null, clientApiKey = '', useGoo
     return { text: data.text, via: 'server_proxy' };
   } catch (e) {
     clearTimeout(timer);
+    if (e.name === 'AbortError') {
+      throw new Error('AI 분석 시간이 초과되었습니다. PDF 용량이 크다면 핵심 페이지만 캡처해 다시 시도해 주세요.');
+    }
     throw new Error(
       e.message.includes('GEMINI_API_KEY') || e.message.includes('Gemini')
         ? e.message
@@ -158,6 +194,9 @@ const LISTING_SCHEMA_GUIDE = `{
   "notes": string | null
 }`;
 
+/**
+ * 매물 설명 텍스트 -> 구조화 JSON 추출
+ */
 export async function analyzeListingWithGemini(rawText, url, clientApiKey) {
   const prompt = `당신은 한국 부동산 매물(네이버 부동산·직방·다방·당근·피터팬) 및 건물 에너지 전문가입니다.
 아래 매물 정보에서 확인 가능한 필드만 JSON으로 추출하세요.
@@ -180,17 +219,26 @@ ${rawText}`;
   return { parsed, via: res.via };
 }
 
+/**
+ * 부동산 매물 캡처 이미지 또는 PDF 문서(임대차계약서·건축물대장·확인설명서·안내서) -> 구조화 JSON 자동 추출
+ */
 export async function analyzeListingScreenshotWithGemini(base64Data, mimeType, clientApiKey) {
-  const prompt = `당신은 한국 부동산 매물(네이버 부동산·직방·다방·당근 부동산·피터팬·중개인 문자/카톡 캡처) 판독 전문가입니다.
-첨부된 매물 화면 스크린샷을 꼼꼼히 읽어 확인 가능한 항목만 JSON으로 추출하세요.
+  const isPdf = mimeType === 'application/pdf';
+  const docLabel = isPdf
+    ? '첨부된 부동산 PDF 문서(임대차계약서, 중개대상물 확인·설명서, 건축물대장, 매물 안내서 등)'
+    : '첨부된 부동산 매물 화면 캡처 이미지';
+
+  const prompt = `당신은 한국 부동산 매물(네이버 부동산·직방·다방·당근 부동산·피터팬·중개인 안내서·임대차계약서·건축물대장·중개대상물 확인설명서) 판독 전문가입니다.
+${docLabel}를 꼼꼼히 읽어 확인 가능한 항목만 JSON으로 추출하세요.
 
 판독 규칙:
-- 금액은 모두 '원' 단위 숫자 (예: 1,000/60 -> deposit: 10000000, monthlyRent: 600000; 관리비 7만 -> managementFee: 70000).
-- "공급/전용 33.1㎡/24.5㎡"처럼 둘 다 표기되어 있으면 반드시 뒤쪽 '전용면적(24.5)'을 areaM2에 넣으세요.
-- "사용승인일 2014.05.12" -> permitYear: 2014.
-- "해당층/총층 5/5층"처럼 최상층이면 floorPosition: "top_floor", 1층이면 "first_floor", 반지하/B1이면 "semi_basement", 필로티 언급 시 "piloti_second", 중간층은 "middle_floor".
+- 금액은 모두 '원' 단위 숫자 (예: 보증금 1,000만원/차임 60만원 -> deposit: 10000000, monthlyRent: 600000; 관리비 7만 -> managementFee: 70000).
+- "공급/전용 33.1㎡/24.5㎡" 또는 계약서·건축물대장의 "전유부분 면적"이 표기되어 있으면 반드시 '전용면적(㎡)'을 areaM2에 넣으세요.
+- "사용승인일 2014.05.12" 또는 "준공 2014년" -> permitYear: 2014.
+- "해당층/총층 5/5층"처럼 최상층이면 floorPosition: "top_floor", 1층이면 "first_floor", 반지하/B1이면 "semi_basement", 필로티 언급 시 "piloti_second", 옥탑은 "rooftop", 그 외 중간층은 "middle_floor".
 - 관리비 포함 항목에 수도/가스/전기/인터넷이 체크되거나 적혀 있으면 해당 boolean을 true로, 인터넷 포함 시 internetFee: 0으로 설정하세요.
-- 화면에서 보이지 않는 값은 절대 추측하지 말고 null로 두세요.
+- 난방방식(개별가스보일러/지역난방/전기보일러 등)이나 냉방설비(벽걸이/시스템에어컨 등)가 명시돼 있으면 해당하는 코드로 매핑하세요.
+- 문서나 화면에서 확인되지 않는 값은 절대 추측하지 말고 null로 두세요.
 
 반드시 아래 JSON 스키마만 출력하세요:
 ${LISTING_SCHEMA_GUIDE}`;
@@ -204,6 +252,9 @@ ${LISTING_SCHEMA_GUIDE}`;
   return { parsed, via: res.via };
 }
 
+/**
+ * 주소지 기반 공개 건물 정보 조회 (공공데이터포털 키 미설정 시 Gemini Google Search Grounding 보조)
+ */
 export async function lookupBuildingByAddressWithGemini(address, clientApiKey) {
   const prompt = `당신은 대한민국 건축물·부동산 정보 조사 전문가입니다.
 Google 검색을 통해 아래 주소에 위치한 실제 건물(아파트, 오피스텔, 빌라, 상가 등)의 확인 가능한 공개 건축 정보만 JSON으로 정리하세요.
@@ -215,13 +266,13 @@ Google 검색을 통해 아래 주소에 위치한 실제 건물(아파트, 오�
 {
   "found": boolean,
   "propertyName": string | null,
-  "permitYear": number | null,
-  "totalFloors": number | null,
-  "undergroundFloors": number | null,
+  "permitYear": number | null, // 사용승인일/준공년도 4자리 숫자
+  "totalFloors": number | null, // 지상 총 층수
+  "undergroundFloors": number | null, // 지하 층수
   "spaceType": "studio" | "tworoom" | "officetel" | "apartment" | "commercial" | null,
   "heatingSystem": "gas_condensing" | "gas_standard" | "district_heating" | "electric_storage" | "electric_panel" | "ehp_heatpump" | null,
-  "structure": string | null,
-  "summary": string
+  "structure": string | null, // 예: 철근콘크리트구조
+  "summary": string // 확인된 사실 또는 미확인 안내 1~2문장
 }`;
 
   const res = await callGemini({
@@ -233,6 +284,9 @@ Google 검색을 통해 아래 주소에 위치한 실제 건물(아파트, 오�
   return { parsed, via: res.via };
 }
 
+/**
+ * 건축 도면/평면도 이미지 또는 PDF 멀티모달 분석 -> 도면 우선 열관류율/창호면적/필로티 판독
+ */
 export async function analyzeBlueprintWithGemini(base64Data, mimeType, clientApiKey) {
   const prompt = `당신은 대한민국 건축사 및 건물에너지평가사입니다.
 첨부된 건축 도면(평면도, 단면도, 에너지절약계획서, 창호일람표 등)을 분석하여 아래 JSON 형식으로만 답하세요.
@@ -269,6 +323,9 @@ export async function analyzeBlueprintWithGemini(base64Data, mimeType, clientApi
   return { parsed, via: res.via };
 }
 
+/**
+ * 시뮬레이션 결과 기반 맞춤형 한국어 실질 월세·에너지 컨설팅 리포트 생성
+ */
 export async function generateAiAdvisorReport(input, simResult, costResult, uncertainty, clientApiKey) {
   const context = {
     propertyName: input.propertyName,
