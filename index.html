@@ -6,7 +6,7 @@
   <title>실월세 Lab — 진짜 월세 계산기</title>
   <meta name="description" content="월세·관리비·단열성능·층 위치·2026 공과금 누진제를 반영해 실질 월세를 분석하는 웹 앱" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23567C83'/%3E%3Cstop offset='100%25' stop-color='%233AAEA9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cpath d='M9.5 19.6L20 10.6L30.5 19.6' fill='none' stroke='%23E5EFC1' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M12.2 18.2V28.6C12.2 29.7 13.1 30.6 14.2 30.6H25.8C26.9 30.6 27.8 29.7 27.8 28.6V18.2' fill='rgba(229,239,193,0.16)' stroke='%23FFFFFF' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='17.6' y='22.6' width='4.8' height='8' rx='1.4' fill='%23E5EFC1'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23567C83'/%3E%3Cstop offset='100%25' stop-color='%233AAEA9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cpath d='M20 10.5L29.5 18.5V29H10.5V18.5Z' fill='none' stroke='%23FFFFFF' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="./css/styles.css" />
@@ -25,12 +25,9 @@
             </linearGradient>
           </defs>
           <rect width="40" height="40" rx="11" fill="url(#brandGrad)" />
-          <!-- 미니멀 아키텍처 하우스 마크 -->
-          <path d="M9.5 19.6L20 10.6L30.5 19.6"
-            fill="none" stroke="#E5EFC1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M12.2 18.2V28.6C12.2 29.7 13.1 30.6 14.2 30.6H25.8C26.9 30.6 27.8 29.7 27.8 28.6V18.2"
-            fill="rgba(229, 239, 193, 0.16)" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
-          <rect x="17.6" y="22.6" width="4.8" height="8" rx="1.4" fill="#E5EFC1" />
+          <!-- 심플 오각형 하우스 마크 -->
+          <path d="M20 10.5L29.5 18.5V29H10.5V18.5Z"
+            fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round" />
         </svg>
         <div>
           <span class="brand-title">실월세 Lab</span>
@@ -69,9 +66,9 @@
           <p class="step-lead">원하는 방식을 선택하세요. 비워둔 항목은 한국 평균값이 자동 적용됩니다.</p>
         </div>
 
-        <!-- 4가지 입력 방식 선택 카드 (직접 입력은 마지막 순서 · 초기 미선택 상태) -->
+        <!-- 4가지 입력 방식 선택 카드 (기본: 부동산 캡처 · PDF 선택) -->
         <div class="method-grid" id="methodGrid" role="radiogroup" aria-label="정보 입력 방식 선택">
-          <button type="button" class="method-card" data-method="screenshot" aria-pressed="false">
+          <button type="button" class="method-card active" data-method="screenshot" aria-pressed="true">
             <span class="method-badge">추천</span>
             <span class="method-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
@@ -107,12 +104,8 @@
 
         <!-- 선택된 방식별 상세 입력 패널 -->
         <div class="method-panels">
-          <div class="panel-empty-hint" id="panel-none">
-            위 4가지 입력 방식 중 하나를 선택해 시작해 주세요.
-          </div>
-
           <!-- 1) 부동산 캡처 사진 · PDF -->
-          <div class="method-panel" id="panel-screenshot" hidden>
+          <div class="method-panel" id="panel-screenshot">
             <div class="screenshot-zone" id="screenshotDropZone" tabindex="0" role="region" aria-label="부동산 정보 캡처 사진 및 PDF 첨부 영역">
               <div class="screenshot-zone-body">
                 <div class="screenshot-zone-text">
@@ -201,19 +194,18 @@
 
         <div id="importStatus" class="status-banner" hidden></div>
 
-        <!-- 샘플 매물 접이식 칸 -->
-        <details class="sample-accordion" id="sampleAccordion">
-          <summary>샘플로 먼저 체험해 볼래요</summary>
+        <!-- 저장된 이전 기록 불러오기 칸 -->
+        <details class="sample-accordion" id="savedHistoryAccordion">
+          <summary>
+            <span>저장된 이전 기록 불러오기 <span class="auto-tag tabular" id="step1HistoryCount" style="margin-left:6px;">0개</span></span>
+          </summary>
           <div class="sample-accordion-body">
-            <p class="sample-accordion-hint">대표 매물 4종 중 하나를 누르면 조건이 자동 채워집니다.</p>
-            <div class="sample-pills" id="samplePillsContainer"></div>
+            <div id="step1HistoryList" class="step1-history-list"></div>
           </div>
         </details>
 
-        <div id="step1ValidationBanner" class="status-banner error" hidden></div>
-
         <div class="step-footer">
-          <span class="step-footer-hint">입력 방식을 선택하면 계약·건물 정보 단계로 이동합니다.</span>
+          <span class="step-footer-hint">자동 입력한 정보나 직접 입력할 항목을 다음 단계에서 확인하세요.</span>
           <button type="button" class="btn btn-primary btn-lg" data-next-step="2">계약·건물 정보 →</button>
         </div>
       </div>
