@@ -757,7 +757,7 @@
           <button type="button" class="btn btn-sm btn-soft" id="btnNewProperty">+ 다른 집 분석</button>
         </div>
         <div class="report-toolbar-right">
-          <button type="button" class="btn btn-sm" id="btnOpenExport">OpenStudio / IDF</button>
+          <button type="button" class="btn btn-sm" id="btnDownloadPdf">PDF 보고서 저장</button>
           <button type="button" class="btn btn-sm btn-primary" id="btnSaveCompare">비교함에 저장</button>
         </div>
       </div>
@@ -915,21 +915,6 @@
       </div>
       <div class="section-svg-box section-popup-box" id="buildingSectionContainer"></div>
       <div class="status-banner" id="sectionPopupDesc" style="margin-top:12px;"></div>
-    </div>
-  </div>
-
-  <!-- OpenStudio / EnergyPlus 내보내기 모달 -->
-  <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
-    <div class="modal-dialog">
-      <div class="modal-head">
-        <h2 id="exportTitle">OpenStudio / EnergyPlus 모델 내보내기</h2>
-        <button type="button" class="btn btn-sm" data-close-modal="exportModal">닫기</button>
-      </div>
-      <textarea id="exportPreview" readonly style="min-height:200px; font-family:ui-monospace, Consolas, monospace; font-size:0.76rem;"></textarea>
-      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
-        <button type="button" class="btn btn-sm" id="btnDownloadJson">JSON 다운로드</button>
-        <button type="button" class="btn btn-sm btn-primary" id="btnDownloadIdf">.IDF 다운로드</button>
-      </div>
     </div>
   </div>
 

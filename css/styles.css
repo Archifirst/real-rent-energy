@@ -1440,7 +1440,7 @@ details.expert-box[open] > summary::after {
   border-radius: 12px;
   background: rgba(27, 48, 52, 0.25);
   border: 1px solid rgba(229, 239, 193, 0.28);
-  text-align: right;
+  text-align: center;
   flex-shrink: 0;
 }
 
@@ -1450,6 +1450,7 @@ details.expert-box[open] > summary::after {
 }
 
 .confidence-pill span {
+  display: block;
   font-size: 0.76rem;
   color: #e5efc1;
 }
@@ -1977,5 +1978,44 @@ details.expert-box[open] > summary::after {
   .donut-svg {
     width: 172px;
     height: 172px;
+  }
+}
+
+/* PDF 보고서 저장 시 불필요한 인터랙션 버튼 숨김 */
+.pdf-exporting .report-toolbar,
+.pdf-exporting #btnGenerateAiReport,
+.pdf-exporting #btnAddCurrentToCompare,
+.pdf-exporting #btnClearHistory,
+.pdf-exporting .compare-action-col,
+.pdf-exporting .compare-table th:last-child {
+  display: none !important;
+}
+
+@media print {
+  .app-header,
+  .stepper-bar,
+  .report-toolbar,
+  #btnGenerateAiReport,
+  #btnAddCurrentToCompare,
+  #btnClearHistory,
+  .compare-action-col,
+  .compare-table th:last-child {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  .wizard-shell {
+    margin: 0;
+    padding: 0;
+    max-width: 100%;
+  }
+
+  .hero-card,
+  .report-card {
+    box-shadow: none;
+    break-inside: avoid;
   }
 }
