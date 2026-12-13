@@ -134,7 +134,7 @@ function createFreshEmptyState() {
 const state = createFreshEmptyState();
 
 let currentStep = 1;
-let activeInputMethod = null;
+let activeInputMethod = 'screenshot';
 let latestResult = null;
 let savedHistory = loadHistory();
 const validatedSteps = new Set();
@@ -235,9 +235,7 @@ function validateStep(stepNum) {
   };
 
   if (stepNum === 1) {
-    if (!activeInputMethod && !state.activeSampleId) {
-      push('methodGrid', '입력 방식 선택');
-    }
+    return missing;
   } else if (stepNum === 2) {
     if (!state.propertyName || !String(state.propertyName).trim()) {
       push('propertyName', '매물명');
@@ -471,6 +469,7 @@ function goToStep(stepNum, { scrollTop = true, skipValidation = false, focusElem
 
   const shell = document.querySelector('.wizard-shell');
   if (shell) shell.classList.toggle('report-mode', target === 5);
+  document.body.classList.toggle('report-mode', target === 5);
 
   document.querySelectorAll('.stepper-item').forEach((btn) => {
     const s = Number(btn.dataset.step);
@@ -488,12 +487,12 @@ function goToStep(stepNum, { scrollTop = true, skipValidation = false, focusElem
 }
 
 /**
- * STEP 1: 4가지 입력 방식 전환 (미선택 / 캡처·PDF / 매물 링크·텍스트 / 주소·건축물대장 / 직접 입력)
+ * STEP 1: 4가지 입력 방식 전환 (기본: 부동산 캡처·PDF / 매물 링크·텍스트 / 주소·건축물대장 / 직접 입력)
  */
 function selectInputMethod(method) {
-  activeInputMethod = method || null;
+  activeInputMethod = method || 'screenshot';
   document.querySelectorAll('.method-card').forEach((card) => {
-    const active = Boolean(activeInputMethod) && card.dataset.method === activeInputMethod;
+    const active = card.dataset.method === activeInputMethod;
     card.classList.toggle('active', active);
     card.setAttribute('aria-pressed', String(active));
   });
@@ -501,9 +500,6 @@ function selectInputMethod(method) {
     const panel = $(`panel-${m}`);
     if (panel) panel.hidden = m !== activeInputMethod;
   });
-  const emptyHint = $('panel-none');
-  if (emptyHint) emptyHint.hidden = Boolean(activeInputMethod);
-  refreshValidatedStepHighlights();
 }
 
 function syncSelectEmptyAttributes() {
@@ -601,19 +597,55 @@ function syncFormFromState() {
 
   syncSelectEmptyAttributes();
   renderApplianceList();
-  renderSamplePills();
+  renderStep1HistoryList();
 }
 
-function renderSamplePills() {
-  const container = $('samplePillsContainer');
-  container.innerHTML = SAMPLE_LISTINGS.map(
-    (s) => `
-    <button type="button" class="sample-pill ${state.activeSampleId === s.id ? 'active' : ''}"
-      data-sample-id="${s.id}" title="${s.subtitle}">
-      ${s.title}
-    </button>
-  `
-  ).join('');
+function renderStep1HistoryList() {
+  const countBadge = $('step1HistoryCount');
+  if (countBadge) countBadge.textContent = `${savedHistory.length}개`;
+  const container = $('step1HistoryList');
+  if (!container) return;
+
+  if (savedHistory.length === 0) {
+    container.innerHTML = `<p class="step1-history-empty">저장된 기록이 없습니다. 분석 보고서에서 '+ 현재 집 저장' 버튼을 눌러 기록을 남겨보세요.</p>`;
+    return;
+  }
+
+  container.innerHTML = savedHistory
+    .map(
+      (c, idx) => `
+      <div class="step1-history-item">
+        <div class="step1-history-info">
+          <span class="step1-history-name">${c.name}</span>
+          <span class="step1-history-meta">${c.meta} · 효율 ${c.grade} · 명목 ${formatWon(c.monthlyRent)}</span>
+        </div>
+        <div class="step1-history-right">
+          <span class="step1-history-rent tabular">실질 월 ${formatWon(c.avgRealMonthlyWon)}</span>
+          <button type="button" class="btn btn-sm btn-soft" data-step1-load-history="${idx}">불러오기</button>
+          <button type="button" class="btn btn-sm btn-primary" data-step1-report-history="${idx}">보고서</button>
+          <button type="button" class="btn btn-sm" data-step1-remove-history="${idx}">삭제</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function loadSavedHistoryEntry(idx, targetStep = 2) {
+  const item = savedHistory[Number(idx)];
+  if (!item || !item.snapshotState) return false;
+  const snap = JSON.parse(JSON.stringify(item.snapshotState));
+  // 구버전 기록 호환: 신규 필드 누락 시 안전 기본값 보정
+  if (!snap.waterUsage) snap.waterUsage = getDefaultWaterUsage(snap.occupants ?? 1, snap.spaceType || 'studio');
+  if (!snap.storageBoiler) snap.storageBoiler = getDefaultStorageBoilerConfig();
+  if (snap.includeInternetInMgmt === undefined) snap.includeInternetInMgmt = false;
+  if (snap.monthlyRent === undefined || snap.monthlyRent === null) snap.monthlyRent = item.monthlyRent ?? 0;
+  Object.assign(state, snap);
+  clearAllValidationHighlights();
+  syncFormFromState();
+  updateFormHelperUI();
+  goToStep(targetStep, { skipValidation: true });
+  return true;
 }
 
 function applyAreaApplianceDefaults({ force = false } = {}) {
@@ -1205,6 +1237,7 @@ function saveCurrentToHistory({ forceNew = false } = {}) {
 function renderCompareSection() {
   $('compareCount').textContent = String(savedHistory.length);
   $('headerCompareCount').textContent = String(savedHistory.length);
+  renderStep1HistoryList();
   const container = $('compareContainer');
 
   if (savedHistory.length === 0) {
@@ -1388,25 +1421,34 @@ function bindEvents() {
       $('aiReportBox').hidden = true;
       $('aiReportBox').textContent = '';
     }
-    if ($('sampleAccordion')) {
-      $('sampleAccordion').open = false;
+    if ($('savedHistoryAccordion')) {
+      $('savedHistoryAccordion').open = false;
     }
     clearListingAttachment({ clearBanner: true });
     setBanner('addressLookupStatus', '', '');
     clearAllValidationHighlights();
-    selectInputMethod(null);
+    selectInputMethod('screenshot');
     syncFormFromState();
     updateFormHelperUI();
     goToStep(1, { skipValidation: true });
   });
 
-  // 헤더 비교함 버튼 -> Step 5 보고서 비교 섹션으로 이동 (1~4단계 필수 입력 완료 시)
+  // 헤더 비교함 버튼 -> 1~4단계 완료 시 보고서 비교 섹션, 미입력 시 STEP 1 이전 기록 불러오기 펼침
   $('btnOpenHistoryDrawer').addEventListener('click', () => {
-    const moved = goToStep(5, { scrollTop: false });
-    if (moved) {
-      setTimeout(() => {
-        $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
+    if (validateAllSteps().length === 0) {
+      const moved = goToStep(5, { scrollTop: false });
+      if (moved) {
+        setTimeout(() => {
+          $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+      return;
+    }
+    goToStep(1, { scrollTop: false, skipValidation: true });
+    const acc = $('savedHistoryAccordion');
+    if (acc) {
+      acc.open = true;
+      setTimeout(() => acc.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
     }
   });
 
@@ -1421,35 +1463,24 @@ function bindEvents() {
     });
   });
 
-  // 샘플 매물 선택 -> 평수별 가전·설비와 함께 조건 불러오기
-  $('samplePillsContainer').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-sample-id]');
-    if (!btn) return;
-    const sample = SAMPLE_LISTINGS.find((s) => s.id === btn.dataset.sampleId);
-    if (!sample) return;
-    Object.assign(state, JSON.parse(JSON.stringify(sample.data)));
-    state.activeSampleId = sample.id;
-    if (!activeInputMethod) {
-      selectInputMethod('manual');
+  // STEP 1: 저장된 이전 기록 불러오기 / 보고서 바로 보기 / 삭제
+  $('step1HistoryList')?.addEventListener('click', (e) => {
+    const loadBtn = e.target.closest('[data-step1-load-history]');
+    if (loadBtn) {
+      loadSavedHistoryEntry(loadBtn.dataset.step1LoadHistory, 2);
+      return;
     }
-    state.ledgerVerified = false;
-    state.pilotiRatioUserTouched = true;
-    state.appliancesCustomized = false;
-    state.waterUsageCustomized = false;
-    state.waterUsage = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
-    state.coolingSystemCustomized = false;
-    const preset = getAppliancePresetsForArea(state.areaM2, state.spaceType, state.floorPosition);
-    state.appliances = preset.appliances;
-    state.appliancePresetLabel = preset.tierLabel;
-    state.coolingAutoReason = getRecommendedCoolingSystem(
-      state.spaceType,
-      state.areaM2,
-      state.permitYear
-    ).reason;
-    clearAllValidationHighlights();
-    syncFormFromState();
-    updateFormHelperUI();
-    setBanner('importStatus', `"${sample.title}" 샘플을 불러왔습니다. 아래 버튼을 눌러 조건을 확인하세요.`, 'success');
+    const reportBtn = e.target.closest('[data-step1-report-history]');
+    if (reportBtn) {
+      loadSavedHistoryEntry(reportBtn.dataset.step1ReportHistory, 5);
+      return;
+    }
+    const removeBtn = e.target.closest('[data-step1-remove-history]');
+    if (removeBtn) {
+      savedHistory.splice(Number(removeBtn.dataset.step1RemoveHistory), 1);
+      persistHistory();
+      renderCompareSection();
+    }
   });
 
   // 화면 캡처 사진 & PDF 업로드 / 드래그 / Ctrl+V 붙여넣기 / 삭제 -> Gemini 멀티모달 자동 추출
@@ -2292,20 +2323,7 @@ function bindEvents() {
     }
     const loadBtn = e.target.closest('[data-load-history]');
     if (loadBtn) {
-      const item = savedHistory[Number(loadBtn.dataset.loadHistory)];
-      if (item && item.snapshotState) {
-        const snap = JSON.parse(JSON.stringify(item.snapshotState));
-        // 구버전 기록 호환: 신규 필드 누락 시 안전 기본값 보정
-        if (!snap.waterUsage) snap.waterUsage = getDefaultWaterUsage(snap.occupants ?? 1, snap.spaceType);
-        if (!snap.storageBoiler) snap.storageBoiler = getDefaultStorageBoilerConfig();
-        if (snap.includeInternetInMgmt === undefined) snap.includeInternetInMgmt = false;
-        Object.assign(state, snap);
-        selectInputMethod('manual');
-        clearAllValidationHighlights();
-        syncFormFromState();
-        updateFormHelperUI();
-        goToStep(2, { skipValidation: true });
-      }
+      loadSavedHistoryEntry(loadBtn.dataset.loadHistory, 2);
     }
   });
 
@@ -2403,9 +2421,9 @@ function bindEvents() {
   });
 }
 
-// 앱 초기화 (1~4단계 모두 미선택 상태로 시작)
+// 앱 초기화 (STEP 1 기본 부동산 캡처·PDF 선택, STEP 2~4 미선택 상태로 시작)
 syncFormFromState();
 bindEvents();
-selectInputMethod(null);
+selectInputMethod('screenshot');
 updateFormHelperUI();
 goToStep(1, { scrollTop: false, skipValidation: true });
