@@ -29,7 +29,7 @@ import {
   inferClimateZoneFromAddress,
   inferWeatherStationFromAddress,
 } from '../data/regions.js';
-import { generateEnergyPlusIdfSnippet, generateOpenStudioModelJson } from '../engine/openstudio-export.js';
+import { exportReportToPdf } from '../services/pdf-report.js';
 import {
   EIGHT_DIRECTIONS,
   estimateWindowAreasByOrientation,
@@ -958,18 +958,6 @@ function openModal(id) {
 function closeModal(id) {
   const el = $(id);
   if (el) el.classList.remove('open');
-}
-
-function downloadFile(filename, content, mime = 'text/plain;charset=utf-8') {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }
 
 function bindEvents() {
@@ -1904,24 +1892,23 @@ function bindEvents() {
     $('settingLedgerKey').value = '';
   });
 
-  $('btnOpenExport').addEventListener('click', () => {
+  $('btnDownloadPdf')?.addEventListener('click', async () => {
+    const btn = $('btnDownloadPdf');
+    if (!btn || btn.disabled) return;
     if (!latestResult) runAnalysisAndRenderReport({ autoSave: false });
-    $('exportPreview').value = generateEnergyPlusIdfSnippet(state, latestResult.sim);
-    openModal('exportModal');
-  });
-
-  $('btnDownloadIdf').addEventListener('click', () => {
-    if (!latestResult) return;
-    downloadFile('realrent-unit-model.idf', generateEnergyPlusIdfSnippet(state, latestResult.sim));
-  });
-
-  $('btnDownloadJson').addEventListener('click', () => {
-    if (!latestResult) return;
-    downloadFile(
-      'realrent-openstudio-model.json',
-      JSON.stringify(generateOpenStudioModelJson(state, latestResult.sim, latestResult.cost), null, 2),
-      'application/json;charset=utf-8'
-    );
+    const prevText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'PDF 생성 중...';
+    try {
+      await exportReportToPdf({
+        propertyName: state.propertyName || state.address || '분석매물',
+      });
+    } catch (err) {
+      alert(`PDF 생성 중 오류가 발생했습니다: ${err?.message || err}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
   });
 
   $('btnOpenSectionGuide')?.addEventListener('click', () => openModal('sectionModal'));
