@@ -3,6 +3,7 @@
  */
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { enforceAccessCode } from './_access.js';
 
 function isPrivateIp(ip) {
   if (net.isIPv4(ip)) {
@@ -22,6 +23,9 @@ function isPrivateIp(ip) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, message: 'Method Not Allowed' });
+  }
+  if (!enforceAccessCode(req, res)) {
+    return;
   }
   const url = String(req.body?.url || '').trim();
   let parsed;

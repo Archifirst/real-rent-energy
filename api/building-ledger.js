@@ -2,7 +2,10 @@
  * Vercel Serverless Function: 국토교통부 건축HUB 건축물대장(BldRgstHubService) + 법정동코드(StanReginCd) 프록시
  */
 
+import { enforceAccessCode } from './_access.js';
+
 async function resolveRegionCodeFromAddress(address, encodedKey) {
+  // 주소에서 "시/구 동/읍/면/가" 부분 추출 (지번 숫자 앞까지)
   const regionMatch = String(address || '')
     .trim()
     .match(/([가-힣]+(?:시|도)?\s*[가-힣]+(?:구|군|시)\s+[가-힣0-9]+(?:동|읍|면|가|리))/);
@@ -31,6 +34,9 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, message: 'Method Not Allowed' });
   }
+  if (!enforceAccessCode(req, res)) {
+    return;
+  }
   const { address = '', sigunguCd = '', bjdongCd = '', bun = '0000', ji = '0000', serviceKey } = req.body || {};
   const key = String(serviceKey || process.env.DATA_GO_KR_SERVICE_KEY || '').trim();
   if (!key) {
@@ -44,6 +50,7 @@ export default async function handler(req, res) {
   let sCd = String(sigunguCd).replace(/\D/g, '');
   let bCd = String(bjdongCd).replace(/\D/g, '');
 
+  // 법정동코드가 없으면 주소에서 자동 조회 시도
   if ((sCd.length !== 5 || bCd.length !== 5) && address) {
     const resolved = await resolveRegionCodeFromAddress(address, encodedKey);
     if (resolved) {

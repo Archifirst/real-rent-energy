@@ -5,6 +5,8 @@
  * - 구버전 종료/404 시 공식 ListModels(/v1beta/models)에서 활성 Flash 모델을 자동 탐색·캐시
  */
 
+import { enforceAccessCode } from './_access.js';
+
 const DEFAULT_CANDIDATE_MODELS = [
   'gemini-3-flash-preview',
   'gemini-2.5-flash-lite',
@@ -147,6 +149,9 @@ async function invokeGeminiModel(apiKey, modelId, parts, opts = {}) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, message: 'Method Not Allowed' });
+  }
+  if (!enforceAccessCode(req, res)) {
+    return;
   }
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
