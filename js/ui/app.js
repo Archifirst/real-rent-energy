@@ -76,19 +76,12 @@ const STORAGE_KEYS = {
 const MAX_HISTORY_ITEMS = 10;
 
 function createFreshEmptyState() {
-  const defaultAreaM2 = 24;
-  const defaultSpaceType = 'studio';
-  const defaultPermitYear = 2015;
-  const defaultFloorPosition = 'middle_floor';
-  const defaultPreset = getAppliancePresetsForArea(defaultAreaM2, defaultSpaceType, defaultFloorPosition);
-  const defaultCooling = getRecommendedCoolingSystem(defaultSpaceType, defaultAreaM2, defaultPermitYear);
-
   return {
     propertyName: '',
     address: '',
-    weatherStation: 'seoul',
-    climateZone: 'central2',
-    monthlyRent: 0,
+    weatherStation: '',
+    climateZone: '',
+    monthlyRent: null,
     deposit: 0,
     managementFee: 0,
     internetFee: 0,
@@ -97,39 +90,39 @@ function createFreshEmptyState() {
     includeGasInMgmt: false,
     includeElectricInMgmt: false,
     includeDepositOpportunityCost: false,
-    spaceType: defaultSpaceType,
-    tariffType: 'residential',
-    areaM2: defaultAreaM2,
+    spaceType: '',
+    tariffType: '',
+    areaM2: null,
     ceilingHeightM: 2.4,
-    permitYear: defaultPermitYear,
-    floorPosition: defaultFloorPosition,
+    permitYear: null,
+    floorPosition: '',
     pilotiRatioPct: 0,
-    exposedWallCount: 2,
-    orientation: 'S',
-    glazingType: 'auto',
+    exposedWallCount: '',
+    orientation: '',
+    glazingType: '',
     customWindowsEnabled: false,
     windowAreas: { S: 0, SE: 0, SW: 0, E: 0, W: 0, NE: 0, NW: 0, N: 0 },
-    heatingSystem: 'gas_condensing',
-    coolingSystem: defaultCooling.coolingSystem,
+    heatingSystem: '',
+    coolingSystem: '',
     coolingSystemCustomized: false,
-    coolingAutoReason: defaultCooling.reason,
+    coolingAutoReason: '',
     heatingPowerW: null,
     heatingEfficiency: null,
     coolingPowerW: null,
     coolingEfficiency: null,
-    lifestylePreset: 'commuter',
-    occupants: 1,
+    lifestylePreset: '',
+    occupants: null,
     occupancyHoursPerDay: 12,
     heatingHoursPerDay: 8,
     coolingHoursPerDay: 6,
     heatingTempC: 21,
     coolingTempC: 25,
-    waterUsage: getDefaultWaterUsage(1, defaultSpaceType),
+    waterUsage: null,
     waterUsageCustomized: false,
     waterTonsPerMonth: 0,
     storageBoiler: getDefaultStorageBoilerConfig(),
-    appliances: defaultPreset.appliances,
-    appliancePresetLabel: defaultPreset.tierLabel,
+    appliances: [],
+    appliancePresetLabel: '',
     appliancesCustomized: false,
     ledgerVerified: false,
     pilotiRatioUserTouched: false,
@@ -141,9 +134,17 @@ function createFreshEmptyState() {
 const state = createFreshEmptyState();
 
 let currentStep = 1;
-let activeInputMethod = 'screenshot';
+let activeInputMethod = null;
 let latestResult = null;
 let savedHistory = loadHistory();
+const validatedSteps = new Set();
+
+const STEP_SHORT_NAMES = {
+  1: '입력 방식',
+  2: '계약·건물 정보',
+  3: '층·창호 조건',
+  4: '설비·생활 패턴',
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -159,13 +160,13 @@ function parseCommaNumber(raw) {
   return digits ? Number(digits) : 0;
 }
 
-function formatCurrencyInputInPlace(el) {
+function formatCurrencyInputInPlace(el, { allowNullEmpty = false } = {}) {
   const raw = el.value;
   const selStart = el.selectionStart ?? raw.length;
   const digitsBeforeCursor = raw.slice(0, selStart).replace(/[^\d]/g, '').length;
   const digitsOnly = raw.replace(/[^\d]/g, '');
-  const numeric = digitsOnly ? Number(digitsOnly) : 0;
-  const formatted = digitsOnly ? numeric.toLocaleString('ko-KR') : '';
+  const numeric = digitsOnly ? Number(digitsOnly) : (allowNullEmpty ? null : 0);
+  const formatted = digitsOnly ? Number(digitsOnly).toLocaleString('ko-KR') : '';
 
   if (el.value !== formatted) {
     el.value = formatted;
@@ -222,13 +223,244 @@ function setBanner(elId, message, type = '') {
   el.textContent = message;
 }
 
+function validateStep(stepNum) {
+  const missing = [];
+  const push = (elementId, label) => {
+    missing.push({
+      step: stepNum,
+      stepLabel: `STEP ${stepNum} · ${STEP_SHORT_NAMES[stepNum]}`,
+      elementId,
+      label,
+    });
+  };
+
+  if (stepNum === 1) {
+    if (!activeInputMethod && !state.activeSampleId) {
+      push('methodGrid', '입력 방식 선택');
+    }
+  } else if (stepNum === 2) {
+    if (!state.propertyName || !String(state.propertyName).trim()) {
+      push('propertyName', '매물명');
+    }
+    if (
+      state.monthlyRent === null ||
+      state.monthlyRent === undefined ||
+      state.monthlyRent === '' ||
+      !Number.isFinite(Number(state.monthlyRent)) ||
+      Number(state.monthlyRent) < 0
+    ) {
+      push('monthlyRent', '월세');
+    }
+    if (!state.spaceType || !SPACE_TYPES[state.spaceType]) {
+      push('spaceType', '공간 유형');
+    }
+    if (!(Number(state.areaM2) >= 6 && Number(state.areaM2) <= 500)) {
+      push('areaM2', '전용면적');
+    }
+    if (!(Number(state.permitYear) >= 1960 && Number(state.permitYear) <= 2028)) {
+      push('permitYear', '준공·허가년도');
+    }
+    if (!state.tariffType) {
+      push('tariffType', '전기요금 계약종별');
+    }
+    if (!state.weatherStation || !KMA_WEATHER_STATIONS[state.weatherStation]) {
+      push('weatherStation', '기상청 기준 지역');
+    }
+    if (!state.climateZone) {
+      push('climateZone', '기후권역');
+    }
+  } else if (stepNum === 3) {
+    if (!state.floorPosition || !FLOOR_POSITIONS[state.floorPosition]) {
+      push('floorPosition', '층 위치');
+    }
+    if (!(Number(state.exposedWallCount) >= 1 && Number(state.exposedWallCount) <= 4)) {
+      push('exposedWallCount', '외기 접합 외벽 수');
+    }
+    if (!state.orientation || !ORIENTATION_SOLAR_FACTORS[state.orientation]) {
+      push('orientation', '주 채광 향');
+    }
+    if (!state.glazingType) {
+      push('glazingType', '창호 사양');
+    }
+  } else if (stepNum === 4) {
+    if (!state.heatingSystem || !HEATING_SYSTEMS[state.heatingSystem]) {
+      push('heatingSystem', '난방 설비');
+    }
+    if (!state.coolingSystem || !COOLING_SYSTEMS[state.coolingSystem]) {
+      push('coolingSystem', '냉방 설비');
+    }
+    if (!state.lifestylePreset || !LIFESTYLE_PRESETS[state.lifestylePreset]) {
+      push('lifestylePreset', '생활 패턴');
+    }
+    if (!(Number(state.occupants) >= 1 && Number(state.occupants) <= 10)) {
+      push('occupants', '거주 인원');
+    }
+  }
+  return missing;
+}
+
+function validateAllSteps() {
+  return [1, 2, 3, 4].flatMap((s) => validateStep(s));
+}
+
+function applyStepValidationVisuals(stepNum, missingItems) {
+  const sec = $(`step-${stepNum}`);
+  if (sec) {
+    sec.querySelectorAll('.input-invalid').forEach((el) => el.classList.remove('input-invalid'));
+    sec.querySelectorAll('.field-invalid').forEach((el) => el.classList.remove('field-invalid'));
+  }
+
+  for (const item of missingItems) {
+    const el = $(item.elementId);
+    if (el) {
+      el.classList.add('input-invalid');
+      const field = el.closest('.field');
+      if (field) field.classList.add('field-invalid');
+    }
+  }
+
+  const bannerId = `step${stepNum}ValidationBanner`;
+  if (missingItems.length > 0) {
+    const names = missingItems.map((m) => m.label).join(', ');
+    const msg =
+      stepNum === 1
+        ? '먼저 위 4가지 입력 방식 중 하나를 선택해 주세요.'
+        : `누락된 항목(${missingItems.length}개): ${names}을(를) 입력·선택해 주세요.`;
+    setBanner(bannerId, msg, 'error');
+  } else {
+    setBanner(bannerId, '', '');
+  }
+}
+
+function refreshValidatedStepHighlights() {
+  validatedSteps.forEach((s) => {
+    const missing = validateStep(s);
+    applyStepValidationVisuals(s, missing);
+    if (missing.length === 0) {
+      validatedSteps.delete(s);
+    }
+  });
+  updateStepperCompletionState();
+}
+
+function clearAllValidationHighlights() {
+  validatedSteps.clear();
+  document.querySelectorAll('.input-invalid').forEach((el) => el.classList.remove('input-invalid'));
+  document.querySelectorAll('.field-invalid').forEach((el) => el.classList.remove('field-invalid'));
+  for (let s = 1; s <= 4; s++) {
+    setBanner(`step${s}ValidationBanner`, '', '');
+  }
+  updateStepperCompletionState();
+}
+
+function updateStepperCompletionState() {
+  document.querySelectorAll('.stepper-item').forEach((btn) => {
+    const s = Number(btn.dataset.step);
+    const isCompleted = s <= 4 ? validateStep(s).length === 0 : Boolean(latestResult && validateAllSteps().length === 0);
+    btn.classList.toggle('completed', isCompleted && s !== currentStep);
+  });
+}
+
+function focusFieldElement(elementId) {
+  if (!elementId) return;
+  const el = $(elementId);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (typeof el.focus === 'function' && elementId !== 'methodGrid') {
+    setTimeout(() => {
+      try {
+        el.focus({ preventScroll: true });
+      } catch {
+        el.focus();
+      }
+    }, 180);
+  }
+}
+
+function openMissingFieldsModal(missingItems) {
+  const listEl = $('missingFieldsList');
+  if (!listEl) return;
+
+  const grouped = [1, 2, 3, 4]
+    .map((s) => ({
+      step: s,
+      items: missingItems.filter((m) => m.step === s),
+    }))
+    .filter((g) => g.items.length > 0);
+
+  listEl.innerHTML = grouped
+    .map(
+      (g) => `
+      <div class="missing-step-group">
+        <div class="missing-step-head">
+          <span class="missing-step-title">STEP ${g.step} · ${STEP_SHORT_NAMES[g.step]} (${g.items.length}개)</span>
+          <button type="button" class="missing-step-jump" data-jump-missing-step="${g.step}" data-jump-focus-id="${g.items[0].elementId}">이동 →</button>
+        </div>
+        <div class="missing-chips">
+          ${g.items.map((item) => `<span class="missing-chip">${item.label}</span>`).join('')}
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  const firstGroup = grouped[0];
+  const jumpBtn = $('btnGoToFirstMissing');
+  if (jumpBtn && firstGroup) {
+    jumpBtn.dataset.step = String(firstGroup.step);
+    jumpBtn.dataset.focusId = firstGroup.items[0].elementId;
+    jumpBtn.textContent = `STEP ${firstGroup.step} (${STEP_SHORT_NAMES[firstGroup.step]})로 이동`;
+  }
+  openModal('missingFieldsModal');
+}
+
 /**
  * 순차 위저드 단계 전환 (1~5)
+ * - 1~2단계를 완료해야 3~4단계로 진행 가능
+ * - 1~4단계 필수 항목을 모두 입력해야 5단계(보고서) 진입 가능
  */
-function goToStep(stepNum, { scrollTop = true } = {}) {
+function goToStep(stepNum, { scrollTop = true, skipValidation = false, focusElementId = null } = {}) {
   const target = Math.max(1, Math.min(5, Number(stepNum) || 1));
+
+  if (!skipValidation) {
+    if (target === 5) {
+      const allMissing = validateAllSteps();
+      if (allMissing.length > 0) {
+        for (let s = 1; s <= 4; s++) {
+          const stepMissing = allMissing.filter((m) => m.step === s);
+          if (stepMissing.length > 0) {
+            validatedSteps.add(s);
+            applyStepValidationVisuals(s, stepMissing);
+          } else if (validatedSteps.has(s)) {
+            applyStepValidationVisuals(s, []);
+          }
+        }
+        openMissingFieldsModal(allMissing);
+        return false;
+      }
+    } else if (target > currentStep) {
+      for (let s = 1; s < target; s++) {
+        const stepMissing = validateStep(s);
+        if (stepMissing.length > 0) {
+          validatedSteps.add(s);
+          applyStepValidationVisuals(s, stepMissing);
+          if (currentStep !== s) {
+            goToStep(s, { scrollTop: false, skipValidation: true, focusElementId: stepMissing[0].elementId });
+          } else {
+            focusFieldElement(stepMissing[0].elementId);
+          }
+          return false;
+        }
+        if (validatedSteps.has(s)) {
+          applyStepValidationVisuals(s, []);
+          validatedSteps.delete(s);
+        }
+      }
+    }
+  }
+
   if (target === 5) {
-    runAnalysisAndRenderReport({ autoSave: true });
+    runAnalysisAndRenderReport({ autoSave: false });
   }
 
   currentStep = target;
@@ -243,28 +475,40 @@ function goToStep(stepNum, { scrollTop = true } = {}) {
   document.querySelectorAll('.stepper-item').forEach((btn) => {
     const s = Number(btn.dataset.step);
     btn.classList.toggle('active', s === target);
-    btn.classList.toggle('completed', s < target);
     btn.setAttribute('aria-current', s === target ? 'step' : 'false');
   });
+  updateStepperCompletionState();
 
-  if (scrollTop) {
+  if (focusElementId) {
+    setTimeout(() => focusFieldElement(focusElementId), 40);
+  } else if (scrollTop) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+  return true;
 }
 
 /**
- * STEP 1: 4가지 입력 방식 전환 (직접 입력 / 화면 캡처 / 매물 링크·텍스트 / 주소·건축물대장)
+ * STEP 1: 4가지 입력 방식 전환 (미선택 / 캡처·PDF / 매물 링크·텍스트 / 주소·건축물대장 / 직접 입력)
  */
 function selectInputMethod(method) {
-  activeInputMethod = method;
+  activeInputMethod = method || null;
   document.querySelectorAll('.method-card').forEach((card) => {
-    const active = card.dataset.method === method;
+    const active = Boolean(activeInputMethod) && card.dataset.method === activeInputMethod;
     card.classList.toggle('active', active);
     card.setAttribute('aria-pressed', String(active));
   });
   ['manual', 'screenshot', 'link', 'ledger'].forEach((m) => {
     const panel = $(`panel-${m}`);
-    if (panel) panel.hidden = m !== method;
+    if (panel) panel.hidden = m !== activeInputMethod;
+  });
+  const emptyHint = $('panel-none');
+  if (emptyHint) emptyHint.hidden = Boolean(activeInputMethod);
+  refreshValidatedStepHighlights();
+}
+
+function syncSelectEmptyAttributes() {
+  document.querySelectorAll('select').forEach((sel) => {
+    sel.dataset.empty = sel.value === '' ? 'true' : 'false';
   });
 }
 
@@ -272,12 +516,17 @@ function syncFormFromState() {
   $('propertyName').value = state.propertyName || '';
   $('address').value = state.address || '';
   $('step1AddressInput').value = state.address || '';
-  const weather = resolveWeatherProfile(state.weatherStation, state.climateZone);
-  state.weatherStation = weather.stationId;
-  state.climateZone = weather.climateZone;
-  if ($('weatherStation')) $('weatherStation').value = state.weatherStation;
-  $('climateZone').value = state.climateZone || 'central2';
-  $('monthlyRent').value = state.monthlyRent > 0 ? formatCommaNumber(state.monthlyRent) : '';
+  if (state.weatherStation && KMA_WEATHER_STATIONS[state.weatherStation]) {
+    const weather = resolveWeatherProfile(state.weatherStation, state.climateZone);
+    state.weatherStation = weather.stationId;
+    state.climateZone = weather.climateZone;
+  }
+  if ($('weatherStation')) $('weatherStation').value = state.weatherStation || '';
+  $('climateZone').value = state.climateZone || '';
+  $('monthlyRent').value =
+    state.monthlyRent !== null && state.monthlyRent !== undefined && state.monthlyRent !== ''
+      ? formatCommaNumber(state.monthlyRent)
+      : '';
   $('deposit').value = state.deposit > 0 ? formatCommaNumber(state.deposit) : '';
   $('managementFee').value = state.managementFee > 0 ? formatCommaNumber(state.managementFee) : '';
   $('internetFee').value = state.internetFee > 0 ? formatCommaNumber(state.internetFee) : '';
@@ -287,16 +536,20 @@ function syncFormFromState() {
   $('includeElectricInMgmt').checked = Boolean(state.includeElectricInMgmt);
   $('includeDepositOpportunityCost').checked = Boolean(state.includeDepositOpportunityCost);
 
-  $('spaceType').value = state.spaceType || 'studio';
-  $('tariffType').value = state.tariffType || 'residential';
-  $('areaM2').value = state.areaM2 ?? 24;
-  $('permitYear').value = state.permitYear ?? 2012;
+  $('spaceType').value = state.spaceType || '';
+  $('tariffType').value = state.tariffType || '';
+  $('areaM2').value = state.areaM2 !== null && state.areaM2 !== undefined && state.areaM2 !== '' ? state.areaM2 : '';
+  $('permitYear').value =
+    state.permitYear !== null && state.permitYear !== undefined && state.permitYear !== '' ? state.permitYear : '';
 
-  $('floorPosition').value = state.floorPosition || 'middle_floor';
+  $('floorPosition').value = state.floorPosition || '';
   $('pilotiRatioPct').value = state.pilotiRatioPct ?? 60;
-  $('exposedWallCount').value = String(state.exposedWallCount ?? 2);
-  $('orientation').value = state.orientation || 'S';
-  $('glazingType').value = state.glazingType || 'auto';
+  $('exposedWallCount').value =
+    state.exposedWallCount !== null && state.exposedWallCount !== undefined && state.exposedWallCount !== ''
+      ? String(state.exposedWallCount)
+      : '';
+  $('orientation').value = state.orientation || '';
+  $('glazingType').value = state.glazingType || '';
 
   $('customWindowsEnabled').checked = Boolean(state.customWindowsEnabled);
   for (const dir of EIGHT_DIRECTIONS) {
@@ -304,8 +557,8 @@ function syncFormFromState() {
     if (el) el.value = state.windowAreas?.[dir] ?? 0;
   }
 
-  $('heatingSystem').value = state.heatingSystem || 'gas_condensing';
-  $('coolingSystem').value = state.coolingSystem || 'inverter_ac';
+  $('heatingSystem').value = state.heatingSystem || '';
+  $('coolingSystem').value = state.coolingSystem || '';
   if (!state.storageBoiler) state.storageBoiler = getDefaultStorageBoilerConfig();
   if ($('storageTempProfile')) $('storageTempProfile').value = state.storageBoiler.tempProfile || 'standard';
   if ($('storageUseOffPeakMeter')) $('storageUseOffPeakMeter').checked = state.storageBoiler.useOffPeakMeter !== false;
@@ -314,19 +567,30 @@ function syncFormFromState() {
   $('coolingPowerW').value = state.coolingPowerW ?? '';
   $('coolingEfficiency').value = state.coolingEfficiency ?? '';
 
-  $('lifestylePreset').value = state.lifestylePreset || 'commuter';
-  $('occupants').value = state.occupants ?? 1;
-  const waterDef = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
-  if (!state.waterUsage) state.waterUsage = waterDef;
-  if ($('showerPerDay')) $('showerPerDay').value = state.waterUsage.showerPerDay ?? waterDef.showerPerDay;
-  if ($('showerMinutes')) $('showerMinutes').value = state.waterUsage.showerMinutes ?? waterDef.showerMinutes;
-  if ($('dishwashPerDay')) $('dishwashPerDay').value = state.waterUsage.dishwashPerDay ?? waterDef.dishwashPerDay;
-  if ($('dishwashMinutes')) $('dishwashMinutes').value = state.waterUsage.dishwashMinutes ?? waterDef.dishwashMinutes;
-  if ($('laundryPerWeek')) $('laundryPerWeek').value = state.waterUsage.laundryPerWeek ?? waterDef.laundryPerWeek;
-  if ($('extraHotWaterTons')) $('extraHotWaterTons').value = state.waterUsage.extraHotWaterTons ?? 0;
-  if ($('hotWaterRatioPct')) {
-    const wInfo = calculateWaterAndHotWater(state.waterUsage, state.occupants ?? 1, state.spaceType);
-    $('hotWaterRatioPct').value = wInfo.hotWaterRatioPct;
+  $('lifestylePreset').value = state.lifestylePreset || '';
+  $('occupants').value =
+    state.occupants !== null && state.occupants !== undefined && state.occupants !== '' ? state.occupants : '';
+  const hasOcc = Number(state.occupants) >= 1;
+  if (hasOcc) {
+    const waterDef = getDefaultWaterUsage(state.occupants, state.spaceType || 'studio');
+    if (!state.waterUsage) state.waterUsage = waterDef;
+    if ($('showerPerDay')) $('showerPerDay').value = state.waterUsage.showerPerDay ?? waterDef.showerPerDay;
+    if ($('showerMinutes')) $('showerMinutes').value = state.waterUsage.showerMinutes ?? waterDef.showerMinutes;
+    if ($('dishwashPerDay')) $('dishwashPerDay').value = state.waterUsage.dishwashPerDay ?? waterDef.dishwashPerDay;
+    if ($('dishwashMinutes')) $('dishwashMinutes').value = state.waterUsage.dishwashMinutes ?? waterDef.dishwashMinutes;
+    if ($('laundryPerWeek')) $('laundryPerWeek').value = state.waterUsage.laundryPerWeek ?? waterDef.laundryPerWeek;
+    if ($('extraHotWaterTons')) $('extraHotWaterTons').value = state.waterUsage.extraHotWaterTons ?? 0;
+    if ($('hotWaterRatioPct')) {
+      const wInfo = calculateWaterAndHotWater(state.waterUsage, state.occupants, state.spaceType || 'studio');
+      $('hotWaterRatioPct').value = wInfo.hotWaterRatioPct;
+    }
+  } else {
+    ['showerPerDay', 'showerMinutes', 'dishwashPerDay', 'dishwashMinutes', 'laundryPerWeek', 'extraHotWaterTons'].forEach(
+      (fid) => {
+        if ($(fid)) $(fid).value = '';
+      }
+    );
+    if ($('hotWaterRatioPct')) $('hotWaterRatioPct').value = 50;
   }
 
   $('occupancyHoursPerDay').value = state.occupancyHoursPerDay ?? 12;
@@ -335,6 +599,7 @@ function syncFormFromState() {
   $('heatingTempC').value = state.heatingTempC ?? 21;
   $('coolingTempC').value = state.coolingTempC ?? 25;
 
+  syncSelectEmptyAttributes();
   renderApplianceList();
   renderSamplePills();
 }
@@ -353,7 +618,20 @@ function renderSamplePills() {
 
 function applyAreaApplianceDefaults({ force = false } = {}) {
   if (!force && state.appliancesCustomized) return;
-  const preset = getAppliancePresetsForArea(state.areaM2, state.spaceType, state.floorPosition);
+  const hasArea = Number(state.areaM2) >= 6;
+  const hasSpace = Boolean(state.spaceType && SPACE_TYPES[state.spaceType]);
+  if (!hasArea || !hasSpace) {
+    if (!force) {
+      state.appliances = [];
+      state.appliancePresetLabel = '';
+      state.appliancesCustomized = false;
+      renderApplianceList();
+      return;
+    }
+  }
+  const effectiveSpace = hasSpace ? state.spaceType : 'studio';
+  const effectiveArea = hasArea ? Number(state.areaM2) : SPACE_TYPES[effectiveSpace].defaultAreaM2;
+  const preset = getAppliancePresetsForArea(effectiveArea, effectiveSpace, state.floorPosition || 'middle_floor');
   state.appliances = preset.appliances;
   state.appliancePresetLabel = preset.tierLabel;
   state.appliancesCustomized = false;
@@ -362,7 +640,14 @@ function applyAreaApplianceDefaults({ force = false } = {}) {
 
 function applyDefaultWaterUsage({ force = false } = {}) {
   if (!force && state.waterUsageCustomized) return;
-  state.waterUsage = getDefaultWaterUsage(state.occupants ?? 1, state.spaceType);
+  const hasOcc = Number(state.occupants) >= 1;
+  if (!hasOcc && !force) {
+    state.waterUsage = null;
+    state.waterUsageCustomized = false;
+    return;
+  }
+  const effectiveOcc = hasOcc ? Number(state.occupants) : 1;
+  state.waterUsage = getDefaultWaterUsage(effectiveOcc, state.spaceType || 'studio');
   state.waterUsageCustomized = false;
   if ($('showerPerDay')) $('showerPerDay').value = state.waterUsage.showerPerDay;
   if ($('showerMinutes')) $('showerMinutes').value = state.waterUsage.showerMinutes;
@@ -371,14 +656,24 @@ function applyDefaultWaterUsage({ force = false } = {}) {
   if ($('laundryPerWeek')) $('laundryPerWeek').value = state.waterUsage.laundryPerWeek;
   if ($('extraHotWaterTons')) $('extraHotWaterTons').value = state.waterUsage.extraHotWaterTons;
   if ($('hotWaterRatioPct')) {
-    const wInfo = calculateWaterAndHotWater(state.waterUsage, state.occupants ?? 1, state.spaceType);
+    const wInfo = calculateWaterAndHotWater(state.waterUsage, effectiveOcc, state.spaceType || 'studio');
     $('hotWaterRatioPct').value = wInfo.hotWaterRatioPct;
   }
 }
 
 function applySpaceCoolingDefault({ force = false } = {}) {
   if (!force && state.coolingSystemCustomized) return;
-  const rec = getRecommendedCoolingSystem(state.spaceType, state.areaM2, state.permitYear);
+  if (!state.spaceType || !SPACE_TYPES[state.spaceType]) {
+    if (!state.coolingSystemCustomized) {
+      state.coolingSystem = '';
+      state.coolingAutoReason = '';
+      if ($('coolingSystem')) $('coolingSystem').value = '';
+    }
+    return;
+  }
+  const effectiveArea = Number(state.areaM2) >= 6 ? Number(state.areaM2) : SPACE_TYPES[state.spaceType].defaultAreaM2;
+  const effectiveYear = Number(state.permitYear) >= 1960 ? Number(state.permitYear) : 2015;
+  const rec = getRecommendedCoolingSystem(state.spaceType, effectiveArea, effectiveYear);
   state.coolingSystem = rec.coolingSystem;
   state.coolingAutoReason = rec.reason;
   state.coolingPowerW = null;
@@ -391,6 +686,10 @@ function applySpaceCoolingDefault({ force = false } = {}) {
 
 function renderApplianceList() {
   const container = $('applianceList');
+  if (!state.appliances || state.appliances.length === 0) {
+    container.innerHTML = `<div class="help-text" style="grid-column:1/-1; padding:10px 4px;">STEP 2에서 공간 유형과 전용면적을 입력하면 평수별 기본 가전 목록과 소비전력이 자동으로 채워집니다.</div>`;
+    return;
+  }
   container.innerHTML = state.appliances
     .map((app, idx) => {
       const kwh = Math.round(((Number(app.watts) || 0) * (Number(app.hoursPerDay) || 0) * 30) / 1000);
@@ -420,19 +719,32 @@ function renderApplianceList() {
 }
 
 function updateFormHelperUI() {
-  const space = SPACE_TYPES[state.spaceType] || SPACE_TYPES.studio;
-  const areaM2 = Math.max(6, Math.min(500, Number(state.areaM2) || space.defaultAreaM2));
-  const ceilingHeightM = Math.max(2.0, Math.min(5.5, Number(state.ceilingHeightM) || space.ceilingHeightM));
-  const permitYear = Number(state.permitYear) || 2012;
-  const exposedWallCount = Math.max(
-    1,
-    Math.min(4, state.floorPosition === 'rooftop' ? Math.max(state.exposedWallCount || 4, 3) : (state.exposedWallCount || 2))
-  );
+  syncSelectEmptyAttributes();
 
-  $('pyeongBadge').textContent = `약 ${(areaM2 / 3.3058).toFixed(1)}평`;
-  const weather = resolveWeatherProfile(state.weatherStation, state.climateZone);
-  const codeU = lookupCodeUValues(permitYear, weather.climateZone, space.isCommercial);
-  $('codeEraBadge').textContent = codeU.eraLabel.split('(')[0].trim();
+  const hasSpace = Boolean(state.spaceType && SPACE_TYPES[state.spaceType]);
+  const space = hasSpace ? SPACE_TYPES[state.spaceType] : SPACE_TYPES.studio;
+  const hasArea = Number(state.areaM2) >= 6;
+  const areaM2 = hasArea ? Math.max(6, Math.min(500, Number(state.areaM2))) : space.defaultAreaM2;
+  const ceilingHeightM = Math.max(2.0, Math.min(5.5, Number(state.ceilingHeightM) || space.ceilingHeightM));
+  const hasYear = Number(state.permitYear) >= 1960 && Number(state.permitYear) <= 2028;
+  const permitYear = hasYear ? Number(state.permitYear) : 2015;
+  const hasWeather = Boolean(state.weatherStation && KMA_WEATHER_STATIONS[state.weatherStation]);
+  const weather = resolveWeatherProfile(state.weatherStation || 'seoul', state.climateZone || 'central2');
+  const hasExposed = Number(state.exposedWallCount) >= 1;
+  const exposedWallCount = hasExposed
+    ? Math.max(
+        1,
+        Math.min(4, state.floorPosition === 'rooftop' ? Math.max(Number(state.exposedWallCount), 3) : Number(state.exposedWallCount))
+      )
+    : 2;
+
+  $('pyeongBadge').textContent = hasArea ? `약 ${(areaM2 / 3.3058).toFixed(1)}평` : '미입력';
+  if (hasYear) {
+    const codeU = lookupCodeUValues(permitYear, weather.climateZone, space.isCommercial);
+    $('codeEraBadge').textContent = codeU.eraLabel.split('(')[0].trim();
+  } else {
+    $('codeEraBadge').textContent = '미입력';
+  }
 
   if ($('internetFee')) {
     $('internetFee').disabled = Boolean(state.includeInternetInMgmt);
@@ -441,46 +753,59 @@ function updateFormHelperUI() {
     $('internetIncludedBadge').hidden = !state.includeInternetInMgmt;
   }
   if ($('kmaStationBadge')) {
-    $('kmaStationBadge').textContent = `기상청 ${weather.shortName}(${weather.stationCode})`;
+    $('kmaStationBadge').textContent = hasWeather
+      ? `기상청 ${weather.shortName}(${weather.stationCode})`
+      : '미선택';
   }
   if ($('kmaClimateStrip')) {
-    $('kmaClimateStrip').innerHTML = `
+    $('kmaClimateStrip').innerHTML = hasWeather
+      ? `
       <span>기상청 1991~2020 평년 · <strong>${weather.stationName}</strong></span>
       <span>연평균 <strong>${weather.annualMeanC}°C</strong> · 1월 ${weather.janTempC}°C · 8월 ${weather.augTempC}°C</span>
-    `;
+    `
+      : `<span>주소를 입력하거나 기상청 기준 지역을 선택하면 평년 기후가 자동 반영됩니다.</span>`;
   }
 
-  const floorMeta = FLOOR_POSITIONS[state.floorPosition] || FLOOR_POSITIONS.middle_floor;
-  const pilotiPct = floorMeta.pilotiSupported ? Math.max(0, Math.min(100, Number(state.pilotiRatioPct) || 0)) : 0;
+  const hasFloor = Boolean(state.floorPosition && FLOOR_POSITIONS[state.floorPosition]);
+  const floorMeta = hasFloor ? FLOOR_POSITIONS[state.floorPosition] : null;
+  const pilotiPct = floorMeta?.pilotiSupported ? Math.max(0, Math.min(100, Number(state.pilotiRatioPct) || 0)) : 0;
   const pilotiArea = Number(((areaM2 * pilotiPct) / 100).toFixed(1));
-  $('floorPositionDesc').textContent = floorMeta.description;
-  $('pilotiPanel').hidden = !floorMeta.pilotiSupported;
+  $('floorPositionDesc').textContent = floorMeta ? floorMeta.description : '층 위치를 선택해 주세요.';
+  $('pilotiPanel').hidden = !floorMeta?.pilotiSupported;
   $('pilotiRatioText').textContent = `${pilotiPct}% (${pilotiArea}㎡ 노출)`;
-  $('buildingSectionContainer').innerHTML = renderBuildingSectionSvg(state.floorPosition, pilotiPct);
+  $('buildingSectionContainer').innerHTML = renderBuildingSectionSvg(state.floorPosition || 'middle_floor', pilotiPct);
   if ($('sectionPopupDesc')) {
-    $('sectionPopupDesc').textContent = `${floorMeta.label} — ${floorMeta.description}`;
+    $('sectionPopupDesc').textContent = floorMeta
+      ? `${floorMeta.label} — ${floorMeta.description}`
+      : '층 위치를 선택하면 해당 위치의 열손실 경계조건이 표시됩니다.';
   }
 
-  const autoWin = estimateWindowAreasByOrientation(
-    areaM2,
-    ceilingHeightM,
-    exposedWallCount,
-    state.orientation,
-    state.spaceType
-  );
   const formatDirList = (obj) =>
     EIGHT_DIRECTIONS.filter((d) => Number(obj?.[d]) > 0)
       .map((d) => `${ORIENTATION_SOLAR_FACTORS[d].label.replace('향', '')} ${Number(obj[d]).toFixed(1)}`)
       .join(' · ') || '없음';
   const customTotalWin = EIGHT_DIRECTIONS.reduce((acc, d) => acc + (Number(state.windowAreas?.[d]) || 0), 0);
-  $('windowAutoSummary').textContent = state.customWindowsEnabled
-    ? `직접 입력 창면적: 총 ${customTotalWin.toFixed(1)}㎡ (${formatDirList(state.windowAreas)})`
-    : `자동 추정 창면적: 총 ${autoWin.total}㎡ (${formatDirList(autoWin)})`;
+  if (state.customWindowsEnabled) {
+    $('windowAutoSummary').textContent = `직접 입력 창면적: 총 ${customTotalWin.toFixed(1)}㎡ (${formatDirList(state.windowAreas)})`;
+  } else if (state.orientation && hasSpace && hasArea && hasExposed) {
+    const autoWin = estimateWindowAreasByOrientation(
+      areaM2,
+      ceilingHeightM,
+      exposedWallCount,
+      state.orientation,
+      state.spaceType
+    );
+    $('windowAutoSummary').textContent = `자동 추정 창면적: 총 ${autoWin.total}㎡ (${formatDirList(autoWin)})`;
+  } else {
+    $('windowAutoSummary').textContent = '주 채광 향과 외벽 수를 선택하면 면적 기준 창면적이 자동 추정됩니다.';
+  }
 
-  const heatSys = HEATING_SYSTEMS[state.heatingSystem] || HEATING_SYSTEMS.gas_condensing;
-  const coolSys = COOLING_SYSTEMS[state.coolingSystem] || COOLING_SYSTEMS.inverter_ac;
-  const isStorageBoiler = heatSys.id === 'electric_storage';
-  const maxHeatHours = heatSys.maxHeatingHours || 24;
+  const hasHeatSys = Boolean(state.heatingSystem && HEATING_SYSTEMS[state.heatingSystem]);
+  const hasCoolSys = Boolean(state.coolingSystem && COOLING_SYSTEMS[state.coolingSystem]);
+  const heatSys = hasHeatSys ? HEATING_SYSTEMS[state.heatingSystem] : HEATING_SYSTEMS.gas_condensing;
+  const coolSys = hasCoolSys ? COOLING_SYSTEMS[state.coolingSystem] : COOLING_SYSTEMS.inverter_ac;
+  const isStorageBoiler = hasHeatSys && heatSys.id === 'electric_storage';
+  const maxHeatHours = hasHeatSys ? (heatSys.maxHeatingHours || 24) : 24;
   if ($('heatingHoursPerDay')) {
     $('heatingHoursPerDay').max = String(maxHeatHours);
     if (Number(state.heatingHoursPerDay) > maxHeatHours) {
@@ -517,10 +842,14 @@ function updateFormHelperUI() {
       }
     }
   }
-  if ($('heatingSystemNote')) $('heatingSystemNote').textContent = heatSys.notes || '';
-  if ($('coolingSystemNote')) $('coolingSystemNote').textContent = coolSys.notes || '';
+  if ($('heatingSystemNote')) $('heatingSystemNote').textContent = hasHeatSys ? (heatSys.notes || '') : '';
+  if ($('coolingSystemNote')) $('coolingSystemNote').textContent = hasCoolSys ? (coolSys.notes || '') : '';
   if ($('coolingAutoTag')) {
-    if (state.coolingSystemCustomized) {
+    if (!hasCoolSys) {
+      $('coolingAutoTag').textContent = '미선택';
+      $('coolingAutoTag').className = 'auto-tag auto-tag-fixed';
+      $('coolingAutoTag').title = 'STEP 2에서 공간 유형을 선택하면 냉방 설비가 자동 추천됩니다.';
+    } else if (state.coolingSystemCustomized) {
       $('coolingAutoTag').textContent = '직접 선택';
       $('coolingAutoTag').className = 'auto-tag auto-tag-fixed';
       $('coolingAutoTag').title = '직접 선택한 냉방 설비';
@@ -532,9 +861,13 @@ function updateFormHelperUI() {
   }
   const estHeatW = Math.max(heatSys.minPowerW || 0, Math.round(areaM2 * heatSys.capacityWPerM2));
   $('heatPowerEstTag').textContent =
-    state.heatingPowerW > 0 ? '직접 입력' : `추정 ${estHeatW.toLocaleString()}W`;
+    state.heatingPowerW > 0 ? '직접 입력' : hasHeatSys ? `추정 ${estHeatW.toLocaleString()}W` : '난방 미선택';
   $('coolPowerEstTag').textContent =
-    state.coolingPowerW > 0 ? '직접 입력' : `추정 ${Math.round(areaM2 * coolSys.capacityWPerM2).toLocaleString()}W`;
+    state.coolingPowerW > 0
+      ? '직접 입력'
+      : hasCoolSys
+        ? `추정 ${Math.round(areaM2 * coolSys.capacityWPerM2).toLocaleString()}W`
+        : '냉방 미선택';
 
   $('occupancyHoursVal').textContent = `${state.occupancyHoursPerDay}시간`;
   $('hvacHoursVal').textContent = isStorageBoiler
@@ -544,120 +877,163 @@ function updateFormHelperUI() {
   $('coolingTempVal').textContent = `${state.coolingTempC}°C`;
 
   // 물 · 급탕(온수) 사용량 및 보일러 연동 미리보기 갱신
-  const waterInfo = calculateWaterAndHotWater(state.waterUsage, state.occupants ?? 1, state.spaceType);
-  state.waterTonsPerMonth = waterInfo.totalWaterTons;
-  if ($('showerTonsTag')) $('showerTonsTag').textContent = `월 ${waterInfo.showerTons.toFixed(1)}톤`;
-  if ($('dishwashTonsTag')) $('dishwashTonsTag').textContent = `월 ${waterInfo.dishwashTons.toFixed(1)}톤`;
-  if ($('laundryTonsTag')) $('laundryTonsTag').textContent = `월 ${waterInfo.laundryTons.toFixed(1)}톤`;
-  if ($('extraHotWaterTag')) {
-    $('extraHotWaterTag').textContent =
-      waterInfo.extraHotWaterTons > 0 ? `+${waterInfo.extraHotWaterTons.toFixed(1)}톤 반영` : '수도+보일러';
-  }
-  if ($('waterPresetBadge')) {
-    $('waterPresetBadge').textContent = state.waterUsageCustomized ? '사용자 수정됨' : `${state.occupants ?? 1}인 기본 세팅`;
-    $('waterPresetBadge').className = state.waterUsageCustomized
-      ? 'auto-tag auto-tag-fixed-md'
-      : 'auto-tag auto-tag-fixed-md verified';
-  }
-  if ($('waterPresetDesc')) {
-    $('waterPresetDesc').textContent = state.waterUsageCustomized
-      ? '직접 입력한 생활 물·급탕 패턴과 냉온수 비율이 수도요금·보일러 연료비에 반영 중입니다.'
-      : `거주 인원 ${state.occupants ?? 1}명 표준(샤워·설거지·세탁 · 온수 ${waterInfo.autoHotWaterRatioPct}%)이 자동 적용되었습니다.`;
-  }
-  if ($('hotWaterRatioPct')) {
-    $('hotWaterRatioPct').value = waterInfo.hotWaterRatioPct;
-  }
-  if ($('waterRatioModeTag')) {
-    $('waterRatioModeTag').textContent = waterInfo.isCustomHotRatio ? '직접 조절' : '기본 자동';
-    $('waterRatioModeTag').className = waterInfo.isCustomHotRatio
-      ? 'auto-tag auto-tag-fixed'
-      : 'auto-tag auto-tag-fixed verified';
-  }
-  if ($('waterRatioVal')) {
-    $('waterRatioVal').textContent = `온수 ${waterInfo.hotWaterRatioPct}% (${waterInfo.hotWaterTons.toFixed(1)}톤) · 냉수 ${waterInfo.coldWaterRatioPct}% (${waterInfo.coldWaterTons.toFixed(1)}톤)`;
-  }
-  if ($('waterRatioHotBar')) $('waterRatioHotBar').style.width = `${waterInfo.hotWaterRatioPct}%`;
-  if ($('waterRatioColdBar')) $('waterRatioColdBar').style.width = `${waterInfo.coldWaterRatioPct}%`;
-  document.querySelectorAll('[data-hot-ratio]').forEach((btn) => {
-    const key = btn.dataset.hotRatio;
-    const isActive =
-      key === 'auto'
-        ? !waterInfo.isCustomHotRatio
-        : waterInfo.isCustomHotRatio && Number(key) === waterInfo.hotWaterRatioPct;
-    btn.classList.toggle('active', isActive);
-  });
-  if ($('waterSummaryTons')) {
-    $('waterSummaryTons').textContent = `총 ${waterInfo.totalWaterTons.toFixed(1)}톤 (온수 ${waterInfo.hotWaterTons.toFixed(1)}톤 · 냉수 ${waterInfo.coldWaterTons.toFixed(1)}톤)`;
-  }
-  if ($('waterSummaryDetail')) {
-    $('waterSummaryDetail').textContent = `화장실·세면 기본수 ${waterInfo.baseDomesticTons.toFixed(1)}톤 포함 · 온수 ${waterInfo.hotWaterRatioPct}%가 보일러 연료비에 반영`;
-  }
-  if ($('waterSummaryCost')) {
-    const avgGroundC = weather.groundTempC.reduce((a, b) => a + b, 0) / weather.groundTempC.length;
-    const dhwPipe = isStorageBoiler ? 1.04 : 1.12;
-    const avgDhwThermalKwh = waterInfo.hotWaterTons * 1.163 * Math.max(10, 40 - avgGroundC) * dhwPipe;
-    const eff = state.heatingEfficiency > 0 ? Number(state.heatingEfficiency) : heatSys.efficiency;
-    const avgDhwFuelKwh =
-      avgDhwThermalKwh / (heatSys.fuel === 'gas' || heatSys.fuel === 'district' || isStorageBoiler ? eff : 0.92);
-    const useOffPeak = isStorageBoiler && state.storageBoiler?.useOffPeakMeter !== false;
-    const estDhwWon =
-      avgDhwFuelKwh <= 0
-        ? 0
-        : heatSys.fuel === 'gas'
-          ? calcCityGasBill(avgDhwFuelKwh, weather.climateZone).totalWon
-          : heatSys.fuel === 'district'
-            ? calcDistrictHeatingBill(avgDhwFuelKwh, areaM2).totalWon
-            : useOffPeak
-              ? Math.round(avgDhwFuelKwh * 116) // 심야전력(갑) 연평균 세후 단가(약 116원/kWh)
-              : Math.round(avgDhwFuelKwh * (space.isCommercial ? 145 : 175));
-    const waterWonText = state.includeWaterInMgmt
-      ? '수도 관리비 포함(0원)'
-      : `수도 약 ${formatWon(calcWaterBill(waterInfo.totalWaterTons).totalWon)}`;
-    const dhwWonText =
-      state.includeGasInMgmt && heatSys.fuel !== 'electric'
-        ? '급탕 관리비 포함'
-        : useOffPeak
-          ? `심야 급탕 월 약 ${formatWon(estDhwWon)}`
-          : `급탕 보일러 월 약 ${formatWon(estDhwWon)}`;
-    $('waterSummaryCost').textContent = `${waterWonText} · ${dhwWonText}`;
+  const hasOcc = Number(state.occupants) >= 1;
+  if (hasOcc || state.waterUsage) {
+    const effOcc = hasOcc ? Number(state.occupants) : 1;
+    const waterInfo = calculateWaterAndHotWater(state.waterUsage, effOcc, state.spaceType || 'studio');
+    state.waterTonsPerMonth = waterInfo.totalWaterTons;
+    if ($('showerTonsTag')) $('showerTonsTag').textContent = `월 ${waterInfo.showerTons.toFixed(1)}톤`;
+    if ($('dishwashTonsTag')) $('dishwashTonsTag').textContent = `월 ${waterInfo.dishwashTons.toFixed(1)}톤`;
+    if ($('laundryTonsTag')) $('laundryTonsTag').textContent = `월 ${waterInfo.laundryTons.toFixed(1)}톤`;
+    if ($('extraHotWaterTag')) {
+      $('extraHotWaterTag').textContent =
+        waterInfo.extraHotWaterTons > 0 ? `+${waterInfo.extraHotWaterTons.toFixed(1)}톤 반영` : '수도+보일러';
+    }
+    if ($('waterPresetBadge')) {
+      $('waterPresetBadge').textContent = state.waterUsageCustomized ? '사용자 수정됨' : `${effOcc}인 기본 세팅`;
+      $('waterPresetBadge').className = state.waterUsageCustomized
+        ? 'auto-tag auto-tag-fixed-md'
+        : 'auto-tag auto-tag-fixed-md verified';
+    }
+    if ($('waterPresetDesc')) {
+      $('waterPresetDesc').textContent = state.waterUsageCustomized
+        ? '직접 입력한 생활 물·급탕 패턴과 냉온수 비율이 수도요금·보일러 연료비에 반영 중입니다.'
+        : `거주 인원 ${effOcc}명 표준(샤워·설거지·세탁 · 온수 ${waterInfo.autoHotWaterRatioPct}%)이 자동 적용되었습니다.`;
+    }
+    if ($('hotWaterRatioPct')) {
+      $('hotWaterRatioPct').value = waterInfo.hotWaterRatioPct;
+    }
+    if ($('waterRatioModeTag')) {
+      $('waterRatioModeTag').textContent = waterInfo.isCustomHotRatio ? '직접 조절' : '기본 자동';
+      $('waterRatioModeTag').className = waterInfo.isCustomHotRatio
+        ? 'auto-tag auto-tag-fixed'
+        : 'auto-tag auto-tag-fixed verified';
+    }
+    if ($('waterRatioVal')) {
+      $('waterRatioVal').textContent = `온수 ${waterInfo.hotWaterRatioPct}% (${waterInfo.hotWaterTons.toFixed(1)}톤) · 냉수 ${waterInfo.coldWaterRatioPct}% (${waterInfo.coldWaterTons.toFixed(1)}톤)`;
+    }
+    if ($('waterRatioHotBar')) $('waterRatioHotBar').style.width = `${waterInfo.hotWaterRatioPct}%`;
+    if ($('waterRatioColdBar')) $('waterRatioColdBar').style.width = `${waterInfo.coldWaterRatioPct}%`;
+    document.querySelectorAll('[data-hot-ratio]').forEach((btn) => {
+      const key = btn.dataset.hotRatio;
+      const isActive =
+        key === 'auto'
+          ? !waterInfo.isCustomHotRatio
+          : waterInfo.isCustomHotRatio && Number(key) === waterInfo.hotWaterRatioPct;
+      btn.classList.toggle('active', isActive);
+    });
+    if ($('waterSummaryTons')) {
+      $('waterSummaryTons').textContent = `총 ${waterInfo.totalWaterTons.toFixed(1)}톤 (온수 ${waterInfo.hotWaterTons.toFixed(1)}톤 · 냉수 ${waterInfo.coldWaterTons.toFixed(1)}톤)`;
+    }
+    if ($('waterSummaryDetail')) {
+      $('waterSummaryDetail').textContent = `화장실·세면 기본수 ${waterInfo.baseDomesticTons.toFixed(1)}톤 포함 · 온수 ${waterInfo.hotWaterRatioPct}%가 보일러 연료비에 반영`;
+    }
+    if ($('waterSummaryCost')) {
+      const avgGroundC = weather.groundTempC.reduce((a, b) => a + b, 0) / weather.groundTempC.length;
+      const dhwPipe = isStorageBoiler ? 1.04 : 1.12;
+      const avgDhwThermalKwh = waterInfo.hotWaterTons * 1.163 * Math.max(10, 40 - avgGroundC) * dhwPipe;
+      const eff = state.heatingEfficiency > 0 ? Number(state.heatingEfficiency) : heatSys.efficiency;
+      const avgDhwFuelKwh =
+        avgDhwThermalKwh / (heatSys.fuel === 'gas' || heatSys.fuel === 'district' || isStorageBoiler ? eff : 0.92);
+      const useOffPeak = isStorageBoiler && state.storageBoiler?.useOffPeakMeter !== false;
+      const estDhwWon =
+        avgDhwFuelKwh <= 0
+          ? 0
+          : heatSys.fuel === 'gas'
+            ? calcCityGasBill(avgDhwFuelKwh, weather.climateZone).totalWon
+            : heatSys.fuel === 'district'
+              ? calcDistrictHeatingBill(avgDhwFuelKwh, areaM2).totalWon
+              : useOffPeak
+                ? Math.round(avgDhwFuelKwh * 116)
+                : Math.round(avgDhwFuelKwh * (space.isCommercial ? 145 : 175));
+      const waterWonText = state.includeWaterInMgmt
+        ? '수도 관리비 포함(0원)'
+        : `수도 약 ${formatWon(calcWaterBill(waterInfo.totalWaterTons).totalWon)}`;
+      const dhwWonText =
+        state.includeGasInMgmt && heatSys.fuel !== 'electric'
+          ? '급탕 관리비 포함'
+          : useOffPeak
+            ? `심야 급탕 월 약 ${formatWon(estDhwWon)}`
+            : `급탕 보일러 월 약 ${formatWon(estDhwWon)}`;
+      $('waterSummaryCost').textContent = `${waterWonText} · ${dhwWonText}`;
+    }
+  } else {
+    state.waterTonsPerMonth = 0;
+    if ($('showerTonsTag')) $('showerTonsTag').textContent = '미입력';
+    if ($('dishwashTonsTag')) $('dishwashTonsTag').textContent = '미입력';
+    if ($('laundryTonsTag')) $('laundryTonsTag').textContent = '미입력';
+    if ($('extraHotWaterTag')) $('extraHotWaterTag').textContent = '수도+보일러';
+    if ($('waterPresetBadge')) {
+      $('waterPresetBadge').textContent = '인원 미입력';
+      $('waterPresetBadge').className = 'auto-tag auto-tag-fixed-md';
+    }
+    if ($('waterPresetDesc')) {
+      $('waterPresetDesc').textContent = '거주 인원을 입력하면 샤워·설거지·세탁 기준 물·급탕량이 자동 계산됩니다.';
+    }
+    if ($('waterRatioModeTag')) {
+      $('waterRatioModeTag').textContent = '대기 중';
+      $('waterRatioModeTag').className = 'auto-tag auto-tag-fixed';
+    }
+    if ($('waterRatioVal')) $('waterRatioVal').textContent = '거주 인원 입력 시 자동 계산';
+    if ($('waterRatioHotBar')) $('waterRatioHotBar').style.width = '50%';
+    if ($('waterRatioColdBar')) $('waterRatioColdBar').style.width = '50%';
+    if ($('waterSummaryTons')) $('waterSummaryTons').textContent = '거주 인원 입력 대기';
+    if ($('waterSummaryDetail')) $('waterSummaryDetail').textContent = '거주 인원을 입력하면 온수·냉수 사용량이 자동 세팅됩니다.';
+    if ($('waterSummaryCost')) $('waterSummaryCost').textContent = '-';
   }
 
+  const hasApps = Array.isArray(state.appliances) && state.appliances.length > 0;
   const enabledApps = (state.appliances || []).filter((a) => a.enabled);
   const estMonthlyAppKwh = Math.round(
     enabledApps.reduce((acc, a) => acc + ((Number(a.watts) || 0) * (Number(a.hoursPerDay) || 0) * 30) / 1000, 0)
   );
   const estUnitWon = space.isCommercial ? 145 : 165;
   const estAppWon = Math.round(estMonthlyAppKwh * estUnitWon);
-  const presetLabel =
-    state.appliancePresetLabel || getAppliancePresetsForArea(areaM2, state.spaceType, state.floorPosition).tierLabel;
+  const presetLabel = state.appliancePresetLabel || '';
 
   if ($('appliancePresetBadge')) {
-    $('appliancePresetBadge').textContent = state.appliancesCustomized ? '사용자 수정됨' : '평수 자동 세팅';
-    $('appliancePresetBadge').className = state.appliancesCustomized
-      ? 'auto-tag auto-tag-fixed-md'
-      : 'auto-tag auto-tag-fixed-md verified';
+    if (!hasApps) {
+      $('appliancePresetBadge').textContent = '면적 입력 대기';
+      $('appliancePresetBadge').className = 'auto-tag auto-tag-fixed-md';
+    } else {
+      $('appliancePresetBadge').textContent = state.appliancesCustomized ? '사용자 수정됨' : '평수 자동 세팅';
+      $('appliancePresetBadge').className = state.appliancesCustomized
+        ? 'auto-tag auto-tag-fixed-md'
+        : 'auto-tag auto-tag-fixed-md verified';
+    }
   }
   if ($('appliancePresetDesc')) {
-    $('appliancePresetDesc').textContent = state.appliancesCustomized
-      ? `직접 수정한 값이 적용 중입니다. (${presetLabel} 기준 재적용 가능)`
-      : `${presetLabel}으로 W와 사용시간이 자동 세팅되었습니다.`;
+    $('appliancePresetDesc').textContent = !hasApps
+      ? 'STEP 2에서 공간 유형과 전용면적을 입력하면 평수별 기본 가전 W와 사용시간이 자동 세팅됩니다.'
+      : state.appliancesCustomized
+        ? `직접 수정한 값이 적용 중입니다. (${presetLabel} 기준 재적용 가능)`
+        : `${presetLabel}으로 W와 사용시간이 자동 세팅되었습니다.`;
   }
   if ($('applianceSummaryKwh')) {
     $('applianceSummaryKwh').textContent = `월 약 ${estMonthlyAppKwh.toLocaleString('ko-KR')} kWh`;
   }
   if ($('applianceSummaryDetail')) {
-    $('applianceSummaryDetail').textContent = `선택 가전 ${enabledApps.length}개 · ${state.appliancesCustomized ? '직접 설정' : presetLabel}`;
+    $('applianceSummaryDetail').textContent = hasApps
+      ? `선택 가전 ${enabledApps.length}개 · ${state.appliancesCustomized ? '직접 설정' : presetLabel}`
+      : '선택 가전 0개 · 면적·용도 입력 대기';
   }
   if ($('applianceSummaryWon')) {
     $('applianceSummaryWon').textContent = `단독 전기요금 약 ${formatWon(estAppWon)} 수준`;
   }
   $('headerCompareCount').textContent = String(savedHistory.length);
+  updateStepperCompletionState();
 }
 
 /**
- * 분석 실행 및 STEP 5 보고서 렌더링 + 기록 자동 저장
+ * 분석 실행 및 STEP 5 보고서 렌더링 (기본 자동 저장 안 함 — 사용자가 '+ 현재 집 저장' 클릭 시에만 저장)
  */
-function runAnalysisAndRenderReport({ autoSave = true } = {}) {
+function runAnalysisAndRenderReport({ autoSave = false } = {}) {
+  if (!state.waterUsage) {
+    state.waterUsage = getDefaultWaterUsage(state.occupants || 1, state.spaceType || 'studio');
+  }
+  if (!state.appliances || state.appliances.length === 0) {
+    applyAreaApplianceDefaults({ force: false });
+  }
   updateFormHelperUI();
 
   const sim = runBuildingEnergySimulation(state);
@@ -780,7 +1156,7 @@ function renderMonthDetailStrip(b) {
 }
 
 /**
- * 이전 분석 기록 자동 저장 및 다중 매물 비교 (최대 10개)
+ * 이전 분석 기록 수동 저장 및 다중 매물 비교 (최대 10개)
  */
 function saveCurrentToHistory({ forceNew = false } = {}) {
   if (!latestResult) {
@@ -832,7 +1208,7 @@ function renderCompareSection() {
   const container = $('compareContainer');
 
   if (savedHistory.length === 0) {
-    container.innerHTML = `<div class="status-banner">저장된 분석 기록이 없습니다. 다른 집을 분석하면 자동으로 여기에 쌓여 여러 매물을 나란히 비교할 수 있습니다.</div>`;
+    container.innerHTML = `<div class="status-banner">저장된 분석 기록이 없습니다. 비교하고 싶은 집이 있다면 우측 상단의 '+ 현재 집 저장' 버튼을 눌러 기록을 남겨보세요.</div>`;
     return;
   }
 
@@ -925,8 +1301,15 @@ function applyExtractedFields(extracted = {}) {
       state.climateZone = matched.zone;
     } else if (!extracted.climateZone) {
       const z = inferClimateZoneFromAddress(extracted.address);
-      if (z) state.climateZone = z;
+      if (z) {
+        state.climateZone = z;
+        if (!state.weatherStation && DEFAULT_STATION_BY_ZONE[z]) {
+          state.weatherStation = DEFAULT_STATION_BY_ZONE[z];
+        }
+      }
     }
+  } else if (extracted.climateZone && !state.weatherStation && DEFAULT_STATION_BY_ZONE[extracted.climateZone]) {
+    state.weatherStation = DEFAULT_STATION_BY_ZONE[extracted.climateZone];
   }
   if (extracted.internetFee === 0 && extracted.includeInternetInMgmt === undefined) {
     state.includeInternetInMgmt = true;
@@ -939,15 +1322,19 @@ function applyExtractedFields(extracted = {}) {
     const sp = SPACE_TYPES[extracted.spaceType];
     if (sp) state.tariffType = sp.tariffType;
   }
-  if (!extracted.coolingSystem && (extracted.spaceType || extracted.permitYear || extracted.areaM2)) {
+  if (!extracted.coolingSystem && state.spaceType && (extracted.spaceType || extracted.permitYear || extracted.areaM2)) {
     applySpaceCoolingDefault({ force: false });
   }
-  if (extracted.areaM2 || extracted.spaceType || extracted.floorPosition) {
+  if (state.spaceType && Number(state.areaM2) >= 6 && (extracted.areaM2 || extracted.spaceType || extracted.floorPosition)) {
     applyAreaApplianceDefaults({ force: false });
+  }
+  if (Number(state.occupants) >= 1 && (extracted.occupants || extracted.spaceType)) {
+    applyDefaultWaterUsage({ force: false });
   }
   state.activeSampleId = null;
   syncFormFromState();
   updateFormHelperUI();
+  refreshValidatedStepHighlights();
 }
 
 function openModal(id) {
@@ -1006,18 +1393,21 @@ function bindEvents() {
     }
     clearListingAttachment({ clearBanner: true });
     setBanner('addressLookupStatus', '', '');
-    selectInputMethod('screenshot');
+    clearAllValidationHighlights();
+    selectInputMethod(null);
     syncFormFromState();
     updateFormHelperUI();
-    goToStep(1);
+    goToStep(1, { skipValidation: true });
   });
 
-  // 헤더 비교함 버튼 -> Step 5 보고서 비교 섹션으로 이동
+  // 헤더 비교함 버튼 -> Step 5 보고서 비교 섹션으로 이동 (1~4단계 필수 입력 완료 시)
   $('btnOpenHistoryDrawer').addEventListener('click', () => {
-    goToStep(5, { scrollTop: false });
-    setTimeout(() => {
-      $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
+    const moved = goToStep(5, { scrollTop: false });
+    if (moved) {
+      setTimeout(() => {
+        $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
   });
 
   // STEP 1: 4가지 입력 방식 카드 클릭
@@ -1039,6 +1429,9 @@ function bindEvents() {
     if (!sample) return;
     Object.assign(state, JSON.parse(JSON.stringify(sample.data)));
     state.activeSampleId = sample.id;
+    if (!activeInputMethod) {
+      selectInputMethod('manual');
+    }
     state.ledgerVerified = false;
     state.pilotiRatioUserTouched = true;
     state.appliancesCustomized = false;
@@ -1053,6 +1446,7 @@ function bindEvents() {
       state.areaM2,
       state.permitYear
     ).reason;
+    clearAllValidationHighlights();
     syncFormFromState();
     updateFormHelperUI();
     setBanner('importStatus', `"${sample.title}" 샘플을 불러왔습니다. 아래 버튼을 눌러 조건을 확인하세요.`, 'success');
@@ -1340,9 +1734,14 @@ function bindEvents() {
       if (z) {
         state.climateZone = z;
         $('climateZone').value = z;
+        if (!state.weatherStation && DEFAULT_STATION_BY_ZONE[z]) {
+          state.weatherStation = DEFAULT_STATION_BY_ZONE[z];
+          if ($('weatherStation')) $('weatherStation').value = DEFAULT_STATION_BY_ZONE[z];
+        }
       }
     }
     updateFormHelperUI();
+    refreshValidatedStepHighlights();
   });
 
   async function runAddressBuildingLookup(extraCodes = {}) {
@@ -1387,8 +1786,13 @@ function bindEvents() {
       if (res.inferredZone) {
         state.climateZone = res.inferredZone;
         $('climateZone').value = res.inferredZone;
+        if (!state.weatherStation && DEFAULT_STATION_BY_ZONE[res.inferredZone]) {
+          state.weatherStation = DEFAULT_STATION_BY_ZONE[res.inferredZone];
+          if ($('weatherStation')) $('weatherStation').value = DEFAULT_STATION_BY_ZONE[res.inferredZone];
+        }
         $('ledgerBadge').textContent = '기후권역 자동';
         updateFormHelperUI();
+        refreshValidatedStepHighlights();
       }
       setBanner('addressLookupStatus', res.message, res.ok ? 'warn' : 'error');
     }
@@ -1416,11 +1820,17 @@ function bindEvents() {
           } else if (picked.climateZone) {
             state.climateZone = picked.climateZone;
             $('climateZone').value = picked.climateZone;
+            if (!state.weatherStation && DEFAULT_STATION_BY_ZONE[picked.climateZone]) {
+              state.weatherStation = DEFAULT_STATION_BY_ZONE[picked.climateZone];
+              if ($('weatherStation')) $('weatherStation').value = DEFAULT_STATION_BY_ZONE[picked.climateZone];
+            }
           }
         }
         if (picked.isApartment) {
           state.spaceType = 'apartment';
           $('spaceType').value = 'apartment';
+          state.tariffType = SPACE_TYPES.apartment.tariffType;
+          $('tariffType').value = state.tariffType;
           applySpaceCoolingDefault({ force: false });
           applyAreaApplianceDefaults({ force: false });
         }
@@ -1429,6 +1839,7 @@ function bindEvents() {
         if (picked.bun) $('bun').value = picked.bun;
         if (picked.ji) $('ji').value = picked.ji;
         updateFormHelperUI();
+        refreshValidatedStepHighlights();
         await runAddressBuildingLookup(picked);
       }
     } catch (err) {
@@ -1470,7 +1881,7 @@ function bindEvents() {
     ['address', 'address'],
     ['weatherStation', 'weatherStation'],
     ['climateZone', 'climateZone'],
-    ['monthlyRent', 'currency'],
+    ['monthlyRent', 'requiredCurrency'],
     ['deposit', 'currency'],
     ['managementFee', 'currency'],
     ['internetFee', 'currency'],
@@ -1480,7 +1891,7 @@ function bindEvents() {
     ['permitYear', 'permitYear'],
     ['floorPosition', 'floorPosition'],
     ['pilotiRatioPct', 'piloti'],
-    ['exposedWallCount', 'number'],
+    ['exposedWallCount', 'exposedWallCount'],
     ['orientation', 'string'],
     ['glazingType', 'string'],
     ['heatingSystem', 'heatingSystem'],
@@ -1502,12 +1913,21 @@ function bindEvents() {
     if (!el) continue;
     const evt = el.tagName === 'SELECT' ? 'change' : 'input';
     el.addEventListener(evt, () => {
-      if (type === 'currency') {
+      if (type === 'requiredCurrency') {
+        state[id] = formatCurrencyInputInPlace(el, { allowNullEmpty: true });
+      } else if (type === 'currency') {
         state[id] = formatCurrencyInputInPlace(el);
       } else if (type === 'number') {
         state[id] = Number(el.value) || 0;
+      } else if (type === 'exposedWallCount') {
+        state.exposedWallCount = el.value === '' ? '' : Number(el.value);
       } else if (type === 'occupants') {
-        state.occupants = Math.max(1, Math.min(10, Number(el.value) || 1));
+        if (el.value === '') {
+          state.occupants = null;
+        } else {
+          const parsedOcc = Number(el.value);
+          state.occupants = Number.isFinite(parsedOcc) && parsedOcc >= 1 ? Math.min(10, Math.round(parsedOcc)) : null;
+        }
         applyDefaultWaterUsage({ force: false });
       } else if (type === 'nullableNumber') {
         state[id] = el.value === '' ? null : Number(el.value);
@@ -1539,6 +1959,10 @@ function bindEvents() {
           if (z) {
             state.climateZone = z;
             $('climateZone').value = z;
+            if (!state.weatherStation && DEFAULT_STATION_BY_ZONE[z]) {
+              state.weatherStation = DEFAULT_STATION_BY_ZONE[z];
+              if ($('weatherStation')) $('weatherStation').value = DEFAULT_STATION_BY_ZONE[z];
+            }
           }
         }
       } else if (type === 'spaceType') {
@@ -1547,20 +1971,27 @@ function bindEvents() {
         if (sp) {
           state.tariffType = sp.tariffType;
           $('tariffType').value = sp.tariffType;
+          // 건물 용도에 맞춰 에어컨(냉방 설비)·가전기구·물사용 기본값 자동 세팅
+          applySpaceCoolingDefault({ force: true });
+          applyAreaApplianceDefaults({ force: false });
+          applyDefaultWaterUsage({ force: false });
+        } else {
+          if (!state.coolingSystemCustomized) {
+            state.coolingSystem = '';
+            state.coolingAutoReason = '';
+            if ($('coolingSystem')) $('coolingSystem').value = '';
+          }
+          applyAreaApplianceDefaults({ force: false });
         }
-        // 건물 용도에 맞춰 에어컨(냉방 설비)·가전기구·물사용 기본값 자동 세팅
-        applySpaceCoolingDefault({ force: true });
-        applyAreaApplianceDefaults({ force: false });
-        applyDefaultWaterUsage({ force: false });
       } else if (type === 'areaM2') {
-        state.areaM2 = Number(el.value) || 0;
+        state.areaM2 = el.value === '' ? null : Number(el.value);
         applyAreaApplianceDefaults({ force: false });
-        if (!state.coolingSystemCustomized) {
+        if (!state.coolingSystemCustomized && state.spaceType) {
           applySpaceCoolingDefault({ force: false });
         }
       } else if (type === 'permitYear') {
-        state.permitYear = Number(el.value) || 0;
-        if (!state.coolingSystemCustomized) {
+        state.permitYear = el.value === '' ? null : Number(el.value);
+        if (!state.coolingSystemCustomized && state.spaceType) {
           applySpaceCoolingDefault({ force: false });
         }
       } else if (type === 'heatingSystem') {
@@ -1579,7 +2010,7 @@ function bindEvents() {
         }
       } else if (type === 'coolingSystem') {
         state.coolingSystem = el.value;
-        state.coolingSystemCustomized = true;
+        state.coolingSystemCustomized = Boolean(el.value);
       } else if (type === 'floorPosition') {
         state.floorPosition = el.value;
         const fp = FLOOR_POSITIONS[el.value];
@@ -1596,6 +2027,7 @@ function bindEvents() {
       }
       state.activeSampleId = null;
       updateFormHelperUI();
+      refreshValidatedStepHighlights();
     });
   }
 
@@ -1694,7 +2126,14 @@ function bindEvents() {
   });
 
   $('lifestylePreset').addEventListener('change', (e) => {
-    const p = LIFESTYLE_PRESETS[e.target.value];
+    const val = e.target.value;
+    if (!val) {
+      state.lifestylePreset = '';
+      updateFormHelperUI();
+      refreshValidatedStepHighlights();
+      return;
+    }
+    const p = LIFESTYLE_PRESETS[val];
     if (!p) return;
     state.lifestylePreset = p.id;
     state.occupancyHoursPerDay = p.occupancyHoursPerDay;
@@ -1705,6 +2144,7 @@ function bindEvents() {
     state.coolingTempC = p.coolingTempC;
     syncFormFromState();
     updateFormHelperUI();
+    refreshValidatedStepHighlights();
   });
 
   $('applianceList').addEventListener('change', (e) => {
@@ -1807,12 +2247,26 @@ function bindEvents() {
     }
   });
 
-  // 다중 매물 비교 / 기록 관리
+  // 다중 매물 비교 / 기록 관리 (수동 저장 전용)
+  function flashSaveFeedback(btn, defaultLabel) {
+    if (!btn) return;
+    btn.textContent = '저장 완료 ✓';
+    setTimeout(() => {
+      if (btn.textContent === '저장 완료 ✓') {
+        btn.textContent = defaultLabel;
+      }
+    }, 1500);
+  }
+
   $('btnSaveCompare').addEventListener('click', () => {
     saveCurrentToHistory({ forceNew: false });
+    flashSaveFeedback($('btnSaveCompare'), '비교함에 저장');
     $('reportCompareSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  $('btnAddCurrentToCompare').addEventListener('click', () => saveCurrentToHistory({ forceNew: true }));
+  $('btnAddCurrentToCompare').addEventListener('click', () => {
+    saveCurrentToHistory({ forceNew: false });
+    flashSaveFeedback($('btnAddCurrentToCompare'), '+ 현재 집 저장');
+  });
   $('btnClearHistory').addEventListener('click', () => {
     savedHistory = [];
     persistHistory();
@@ -1846,11 +2300,31 @@ function bindEvents() {
         if (!snap.storageBoiler) snap.storageBoiler = getDefaultStorageBoilerConfig();
         if (snap.includeInternetInMgmt === undefined) snap.includeInternetInMgmt = false;
         Object.assign(state, snap);
+        selectInputMethod('manual');
+        clearAllValidationHighlights();
         syncFormFromState();
         updateFormHelperUI();
-        goToStep(2);
+        goToStep(2, { skipValidation: true });
       }
     }
+  });
+
+  // 누락 정보 팝업에서 해당 단계·필드로 바로 이동
+  $('missingFieldsList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-jump-missing-step]');
+    if (!btn) return;
+    const step = Number(btn.dataset.jumpMissingStep);
+    const focusId = btn.dataset.jumpFocusId || null;
+    closeModal('missingFieldsModal');
+    goToStep(step, { scrollTop: false, skipValidation: true, focusElementId: focusId });
+  });
+
+  $('btnGoToFirstMissing')?.addEventListener('click', () => {
+    const btn = $('btnGoToFirstMissing');
+    const step = Number(btn?.dataset.step) || 1;
+    const focusId = btn?.dataset.focusId || null;
+    closeModal('missingFieldsModal');
+    goToStep(step, { scrollTop: false, skipValidation: true, focusElementId: focusId });
   });
 
   // 모달 관리
@@ -1929,9 +2403,9 @@ function bindEvents() {
   });
 }
 
-// 앱 초기화
+// 앱 초기화 (1~4단계 모두 미선택 상태로 시작)
 syncFormFromState();
 bindEvents();
-selectInputMethod('screenshot');
+selectInputMethod(null);
 updateFormHelperUI();
-goToStep(1, { scrollTop: false });
+goToStep(1, { scrollTop: false, skipValidation: true });
