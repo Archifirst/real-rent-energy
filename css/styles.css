@@ -424,7 +424,22 @@ body {
 }
 
 .method-panels {
-  min-height: 92px;
+  min-height: 76px;
+}
+
+.panel-empty-hint {
+  padding: 20px 18px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.panel-empty-hint[hidden] {
+  display: none !important;
 }
 
 .panel-soft-box {
@@ -720,6 +735,89 @@ textarea:hover {
   color: var(--text-muted);
   cursor: not-allowed;
   opacity: 0.72;
+}
+
+select[data-empty="true"] {
+  color: var(--text-muted);
+}
+
+.input-invalid,
+.input.input-invalid,
+select.input-invalid {
+  border-color: var(--rose) !important;
+  background-color: #fffafa;
+  box-shadow: 0 0 0 3px rgba(201, 78, 59, 0.14);
+}
+
+.method-grid.input-invalid {
+  padding: 8px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--rose);
+  background: #fff9f8;
+  box-shadow: 0 0 0 3px rgba(201, 78, 59, 0.12);
+}
+
+.field.field-invalid > label {
+  color: var(--rose);
+}
+
+.missing-fields-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.missing-step-group {
+  border: 1px solid var(--rose-border);
+  border-radius: var(--radius-sm);
+  background: var(--rose-soft);
+  padding: 10px 12px;
+}
+
+.missing-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.missing-step-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--rose);
+}
+
+.missing-step-jump {
+  border: 1px solid var(--rose-border);
+  background: var(--surface);
+  color: var(--rose);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.missing-step-jump:hover {
+  background: #fde5e0;
+}
+
+.missing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.missing-chip {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #8f2d1e;
+  background: #ffffff;
+  border: 1px solid var(--rose-border);
+  border-radius: 999px;
+  padding: 2px 8px;
 }
 
 .kma-climate-strip {
